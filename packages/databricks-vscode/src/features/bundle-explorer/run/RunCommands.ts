@@ -223,10 +223,9 @@ export class RunCommands {
         if (!tables) {
             return;
         }
-        const selection = tables.split(",");
         return this.deployAndRun(
             pipeline,
-            fullRefresh ? { fullRefresh: selection } : { refresh: selection },
+            fullRefresh ? { fullRefresh: tables } : { refresh: tables },
             "partial-refresh",
         );
     }

@@ -17,8 +17,8 @@ import { UserFacingError } from "../../../platform/errors";
 type Pick = QuickPickItem & { isDataset?: boolean };
 
 export interface TableSelection {
-    /** Comma-separated, or undefined when nothing was chosen. */
-    readonly tables?: string;
+    /** Undefined when nothing was chosen. */
+    readonly tables?: readonly string[];
     readonly fullRefresh: boolean;
 }
 
@@ -104,10 +104,8 @@ export async function showTableSelectionQuickPick(
     disposables.forEach((d) => d.dispose());
     ui.dispose();
     visible = false;
-    const tables = picks
-        ?.filter((p) => p.isDataset)
-        .map((p) => p.label)
-        .join(",");
+    const chosen = picks?.filter((p) => p.isDataset).map((p) => p.label);
+    const tables = chosen?.length ? chosen : undefined;
     if (tables && fullRefreshSelected) {
         const choice = await window.showWarningMessage(
             "Are you sure you want to full refresh?",

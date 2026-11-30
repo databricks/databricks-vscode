@@ -40,7 +40,7 @@ describe("the table selection", () => {
             "Full Refresh",
         ]);
         ui.acceptSelection(["a", "b"]);
-        expect(await choosing).toEqual({ tables: "a,b", fullRefresh: false });
+        expect(await choosing).toEqual({ tables: ["a", "b"], fullRefresh: false });
         expect(ui.disposed).toBe(true);
     });
 
@@ -52,7 +52,7 @@ describe("the table selection", () => {
             fakeShowError(),
         );
         vscode.quickInputs[0]!.acceptSelection(["a", "Full Refresh"]);
-        expect(await confirmed).toEqual({ tables: "a", fullRefresh: true });
+        expect(await confirmed).toEqual({ tables: ["a"], fullRefresh: true });
         expect(vscode.warnings.map((w) => [w.message, w.actions])).toEqual([
             ["Are you sure you want to full refresh?", ["Yes", "No"]],
         ]);
@@ -65,6 +65,17 @@ describe("the table selection", () => {
         );
         vscode.quickInputs[1]!.acceptSelection(["a", "Full Refresh"]);
         expect(await declined).toEqual({ tables: undefined, fullRefresh: false });
+    });
+
+    it("returns nothing, without asking, when only Full Refresh is chosen", async () => {
+        const chosen = showTableSelectionQuickPick(
+            new Set(["a"]),
+            Promise.resolve(undefined),
+            fakeShowError(),
+        );
+        vscode.quickInputs[0]!.acceptSelection(["Full Refresh"]);
+        expect(await chosen).toEqual({ tables: undefined, fullRefresh: false });
+        expect(vscode.warnings).toEqual([]);
     });
 
     it("returns nothing when dismissed, and reports a failed preload", async () => {
