@@ -15,6 +15,7 @@ import type {
 } from "vscode";
 import type {
     ResponsesFunctionTool,
+    ResponsesInputContent,
     ResponsesInputItem,
     ResponsesRequest,
 } from "../../kernel/unity-gateway/UnityGatewayResponsesClient";
@@ -65,12 +66,19 @@ function toInputItems(message: LanguageModelChatRequestMessage): ResponsesInputI
             });
         }
     }
-    const text = message.content
-        .filter((part) => part instanceof LanguageModelTextPart)
-        .map((part) => part.value)
-        .join("");
-    if (text !== "") {
-        items.push({ role: toRole(message.role), content: text });
+    const role = toRole(message.role);
+    // The route takes images only in a user message.
+    const content = role === "user" ? userContent(message) : [];
+    if (content.some((part) => part.type === "input_image")) {
+        items.push({ role: "user", content });
+    } else {
+        const text = message.content
+            .filter((part) => part instanceof LanguageModelTextPart)
+            .map((part) => part.value)
+            .join("");
+        if (text !== "") {
+            items.push({ role, content: text });
+        }
     }
     for (const part of message.content) {
         if (part instanceof LanguageModelToolCallPart) {
@@ -83,6 +91,33 @@ function toInputItems(message: LanguageModelChatRequestMessage): ResponsesInputI
         }
     }
     return items;
+}
+
+/** A user message's text and images in their order, adjacent text joined. */
+function userContent(message: LanguageModelChatRequestMessage): ResponsesInputContent[] {
+    const content: ResponsesInputContent[] = [];
+    for (const part of message.content) {
+        const last = content.at(-1);
+        if (part instanceof LanguageModelTextPart) {
+            if (last?.type === "input_text") {
+                last.text += part.value;
+            } else if (part.value !== "") {
+                content.push({ type: "input_text", text: part.value });
+            }
+        } else if (isImage(part)) {
+            const data = Buffer.from(part.data).toString("base64");
+            content.push({
+                type: "input_image",
+                image_url: `data:${part.mimeType};base64,${data}`,
+                detail: "auto",
+            });
+        }
+    }
+    return content;
+}
+
+export function isImage(part: unknown): part is LanguageModelDataPart {
+    return part instanceof LanguageModelDataPart && /^image\//i.test(part.mimeType);
 }
 
 function toRole(role: LanguageModelChatMessageRole): "user" | "assistant" | "system" {

@@ -29,6 +29,7 @@ import { startChatReport } from "./chatReport";
 import {
     gatewayMessage,
     httpStatus,
+    isImage,
     isRecord,
     partText,
     responseBody,
@@ -47,6 +48,8 @@ const MAX_LOGGED_BODY_LENGTH = 4_096;
 // For the models Unity Gateway reports no limits for.
 const MAX_INPUT_TOKENS = 128_000;
 const MAX_OUTPUT_TOKENS = 4_096;
+// What an image costs varies by model and size; a flat guess keeps images in the prompt budget.
+const IMAGE_TOKENS = 1_000;
 
 /**
  * Offers Unity Gateway models in VS Code Chat, ported from the old
@@ -183,8 +186,12 @@ export class UnityGatewayChatProvider implements LanguageModelChatProvider, Disp
         _model: LanguageModelChatInformation,
         text: string | LanguageModelChatRequestMessage,
     ): Promise<number> {
-        const content = typeof text === "string" ? text : text.content.map(partText).join("");
-        return Math.ceil(content.length / 4);
+        if (typeof text === "string") {
+            return Math.ceil(text.length / 4);
+        }
+        const content = text.content.map(partText).join("");
+        const images = text.content.filter(isImage).length;
+        return Math.ceil(content.length / 4) + images * IMAGE_TOKENS;
     }
 
     dispose() {
@@ -205,7 +212,8 @@ function toInformation(model: UnityGatewayModel): LanguageModelChatInformation {
         // Copilot can fill the whole input budget, and the window holds the reply too.
         maxInputTokens: limits ? limits.input - limits.output : MAX_INPUT_TOKENS,
         maxOutputTokens: limits?.output ?? MAX_OUTPUT_TOKENS,
-        capabilities: { toolCalling: true, imageInput: false },
+        // Every model is on the Responses route, which takes images.
+        capabilities: { toolCalling: true, imageInput: true },
     };
 }
 

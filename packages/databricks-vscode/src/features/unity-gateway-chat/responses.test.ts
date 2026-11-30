@@ -150,6 +150,45 @@ describe("toResponsesRequest", () => {
         });
     });
 
+    it("sends a user message's images as data URLs, in order with its text", () => {
+        const png = new Uint8Array([137, 80, 78, 71]);
+
+        expect(
+            input(
+                LanguageModelChatMessage.User([
+                    new LanguageModelTextPart("Compare "),
+                    new LanguageModelTextPart("this "),
+                    new LanguageModelDataPart(png, "image/png"),
+                    new LanguageModelTextPart("with that."),
+                ]),
+                LanguageModelChatMessage.User([new LanguageModelDataPart(png, "image/png")]),
+            ),
+        ).toEqual([
+            {
+                role: "user",
+                content: [
+                    { type: "input_text", text: "Compare this " },
+                    {
+                        type: "input_image",
+                        image_url: "data:image/png;base64,iVBORw==",
+                        detail: "auto",
+                    },
+                    { type: "input_text", text: "with that." },
+                ],
+            },
+            {
+                role: "user",
+                content: [
+                    {
+                        type: "input_image",
+                        image_url: "data:image/png;base64,iVBORw==",
+                        detail: "auto",
+                    },
+                ],
+            },
+        ]);
+    });
+
     it("joins a message's text parts and drops the rest", () => {
         const message = {
             role: LanguageModelChatMessageRole.Assistant,

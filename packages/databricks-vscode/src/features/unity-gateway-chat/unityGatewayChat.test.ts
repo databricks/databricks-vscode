@@ -213,7 +213,7 @@ describe("UnityGatewayChatProvider models", () => {
                 detail: "Databricks",
                 maxInputTokens: 128_000,
                 maxOutputTokens: 4_096,
-                capabilities: { toolCalling: true, imageInput: false },
+                capabilities: { toolCalling: true, imageInput: true },
             },
         ]);
         expect(await s.listModels()).toEqual(models);
@@ -868,8 +868,20 @@ describe("UnityGatewayChatProvider token counts", () => {
         };
 
         expect(await provider.provideTokenCount(model, message)).toBe(
-            Math.ceil(('{"c":3}'.length + 1000) / 4),
+            Math.ceil(('{"c":3}'.length + 1000) / 4) + 1_000,
         );
+    });
+
+    it("counts each image at a flat estimate, not by its bytes", async () => {
+        const { provider } = setup();
+        const image = new LanguageModelDataPart(new Uint8Array(100_000), "image/jpeg");
+
+        expect(
+            await provider.provideTokenCount(
+                model,
+                LanguageModelChatMessage.User([new LanguageModelTextPart("abcd"), image, image]),
+            ),
+        ).toBe(1 + 2 * 1_000);
     });
 });
 
