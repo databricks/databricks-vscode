@@ -46,7 +46,7 @@
         "test:integ:extension": "node --use-system-ca ../../scripts/integration/e2e.mjs",
         "test:integ:sdk": "node --use-system-ca ../../scripts/integration/sdk.mjs",
         "ts-node": "node",
-        "package": "node --use-system-ca scripts/packageVsix.mjs --pre-release"
+        "package": "node --use-system-ca scripts/packageVsix.mjs"
     },
     "dependencies": {
         "@databricks/sdk-accessmanagement": "0.51.3",
