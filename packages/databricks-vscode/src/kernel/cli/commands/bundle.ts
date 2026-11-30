@@ -192,9 +192,9 @@ export async function bundleSyncOnce(cli: Cli, target: string, ctx: CliCallConte
 export interface BundleRunOptions {
     /** `--validate-only`: checks the graph without updating tables. */
     readonly validateOnly?: boolean;
-    /** `--refresh`: updates only these tables. */
+    /** `--refresh`: updates only these tables, named as the pipeline names them. */
     readonly refresh?: readonly string[];
-    /** `--full-refresh`: resets and recomputes these tables. */
+    /** `--full-refresh`: resets and recomputes these tables, named the same way. */
     readonly fullRefresh?: readonly string[];
     /** Passed through after the key, as typed into "Deploy the bundle and run a resource". */
     readonly extraArgs?: readonly string[];
@@ -213,10 +213,28 @@ export function runArgs(
         target,
         resourceKey,
         ...(options.validateOnly ? ["--validate-only"] : []),
-        ...(options.refresh?.length ? ["--refresh", options.refresh.join(",")] : []),
-        ...(options.fullRefresh?.length ? ["--full-refresh", options.fullRefresh.join(",")] : []),
+        ...refreshArgs("--refresh", options.refresh),
+        ...refreshArgs("--full-refresh", options.fullRefresh),
         ...(options.extraArgs ?? []),
     ];
+}
+
+/**
+ * One flag per table. Since CLI 1.27 a value is a space-separated list of
+ * selectors, a comma is an error, and `file:` or `table:` starts a selector,
+ * so a name part with a space, comma, colon or backtick goes in backticks.
+ */
+function refreshArgs(flag: string, tables: readonly string[] = []): string[] {
+    return tables.flatMap((table) => [flag, refreshSelector(table)]);
+}
+
+function refreshSelector(table: string): string {
+    // Quotes each dot-separated part on its own, so `a.b c` stays a qualified name.
+    return table.replace(/`(?:``|[^`])*`|[^.]+/g, (part) =>
+        /^`(?:``|[^`])*`$/.test(part) || !/[\s,:`]/.test(part)
+            ? part
+            : "`" + part.replace(/`/g, "``") + "`",
+    );
 }
 
 /**

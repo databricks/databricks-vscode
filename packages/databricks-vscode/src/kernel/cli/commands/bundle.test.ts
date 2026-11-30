@@ -217,9 +217,11 @@ describe("bundle run", () => {
             "dev",
             "pipelines.p",
             "--refresh",
-            "a,b",
+            "a",
+            "--refresh",
+            "b",
         ]);
-        expect(runArgs("dev", "pipelines.p", { fullRefresh: ["a"] })).toEqual([
+        expect(runArgs("dev", "pipelines.p", { fullRefresh: ["a", "b"] })).toEqual([
             "bundle",
             "run",
             "--target",
@@ -227,6 +229,8 @@ describe("bundle run", () => {
             "pipelines.p",
             "--full-refresh",
             "a",
+            "--full-refresh",
+            "b",
         ]);
         expect(runArgs("dev", "jobs.etl", { extraArgs: ["--", "--k", "v"] })).toEqual([
             "bundle",
@@ -237,6 +241,22 @@ describe("bundle run", () => {
             "--",
             "--k",
             "v",
+        ]);
+    });
+
+    it("puts the parts of a table name the CLI would split or misread in backticks", () => {
+        const tables = ["orders", "sales.order details", "`a.b`.`x,y`", "file:archive", "a`b"];
+        expect(runArgs("dev", "pipelines.p", { refresh: tables }).slice(5)).toEqual([
+            "--refresh",
+            "orders",
+            "--refresh",
+            "sales.`order details`",
+            "--refresh",
+            "`a.b`.`x,y`",
+            "--refresh",
+            "`file:archive`",
+            "--refresh",
+            "`a``b`",
         ]);
     });
 
