@@ -183,7 +183,7 @@ can't load it: on Node 26, `yarn check` fails with a false
 - `yarn build`: compile with `tsc -b`.
 - `yarn check`: `yarn fmt:check`, build, typecheck the extension's tests, test `scripts/`, then `yarn ratchet`.
 - `yarn verify`: everything that runs without a display: `yarn check`, `yarn test`, the e2e package's typecheck, then `yarn package`.
-- `yarn package`: build a pre-release VSIX for this platform into `packages/databricks-vscode/.build/` and check what is in it (`packages/databricks-vscode/scripts/packageVsix.mjs`).
+- `yarn package`: build a VSIX for this platform into `packages/databricks-vscode/.build/` and check what is in it (`packages/databricks-vscode/scripts/packageVsix.mjs`).
 - `yarn generate:notice`: write `packages/databricks-vscode/NOTICE.md`, the open source notices for the production dependencies that ship in the VSIX (`scripts/generateNotice.mjs`). The release pull request runs it.
 - `yarn release:version <x.y.z>`: a release pull request's version bump: the extension's and the types package's version, and the CHANGELOG's `# Unreleased` heading renamed to `# Release: v<x.y.z>` (`scripts/releaseVersion.mjs`).
 - `yarn test`: all unit and contract tests (vitest) and the `scripts/` tests.

@@ -23,7 +23,6 @@ jobs:
             - run: yarn install --immutable
             - run: yarn build
             # A VSIX per platform, each with that platform's CLI (scripts/packageVsix.mjs).
-            # The package script marks them pre-release while 3.x is in pre-release.
             - name: Package the VSIXs
               working-directory: packages/databricks-vscode
               run: |
