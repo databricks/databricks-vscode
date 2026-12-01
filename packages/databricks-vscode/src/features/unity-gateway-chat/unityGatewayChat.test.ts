@@ -207,7 +207,7 @@ describe("UnityGatewayChatProvider models", () => {
         expect(models).toEqual([
             {
                 id: "system.ai.gpt-5",
-                name: "gpt-5",
+                name: "GPT 5",
                 family: "gpt-5",
                 version: "1",
                 detail: "Databricks",
