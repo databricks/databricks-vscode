@@ -44,7 +44,9 @@ export function toResponsesRequest(
     }));
     return {
         model: model.id,
-        input: messages.flatMap(toInputItems),
+        input: messages.flatMap((message) =>
+            toInputItems(message, model.capabilities.imageInput === true),
+        ),
         ...(tools.length > 0 && {
             tools,
             tool_choice:
@@ -54,7 +56,10 @@ export function toResponsesRequest(
     };
 }
 
-function toInputItems(message: LanguageModelChatRequestMessage): ResponsesInputItem[] {
+function toInputItems(
+    message: LanguageModelChatRequestMessage,
+    images: boolean,
+): ResponsesInputItem[] {
     const items: ResponsesInputItem[] = [];
     // Tool results answer the previous turn's calls, so they go first.
     for (const part of message.content) {
@@ -67,8 +72,9 @@ function toInputItems(message: LanguageModelChatRequestMessage): ResponsesInputI
         }
     }
     const role = toRole(message.role);
-    // The route takes images only in a user message.
-    const content = role === "user" ? userContent(message) : [];
+    // The route takes images only in a user message. A chat that moved to a model
+    // without image input keeps its earlier images, so they are dropped here.
+    const content = role === "user" && images ? userContent(message) : [];
     if (content.some((part) => part.type === "input_image")) {
         items.push({ role: "user", content });
     } else {

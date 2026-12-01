@@ -50,6 +50,9 @@ const MAX_INPUT_TOKENS = 128_000;
 const MAX_OUTPUT_TOKENS = 4_096;
 // What an image costs varies by model and size; a flat guess keeps images in the prompt budget.
 const IMAGE_TOKENS = 1_000;
+// No API says which models read images. Claude and numbered GPT models do; some others, such
+// as gpt-oss, don't, and an image in the history would fail every later turn.
+const TAKES_IMAGES = /^(claude-|gpt-\d)/;
 
 /**
  * Offers Unity Gateway models in VS Code Chat, ported from the old
@@ -212,8 +215,7 @@ function toInformation(model: UnityGatewayModel): LanguageModelChatInformation {
         // Copilot can fill the whole input budget, and the window holds the reply too.
         maxInputTokens: limits ? limits.input - limits.output : MAX_INPUT_TOKENS,
         maxOutputTokens: limits?.output ?? MAX_OUTPUT_TOKENS,
-        // Every model is on the Responses route, which takes images.
-        capabilities: { toolCalling: true, imageInput: true },
+        capabilities: { toolCalling: true, imageInput: TAKES_IMAGES.test(model.family) },
     };
 }
 

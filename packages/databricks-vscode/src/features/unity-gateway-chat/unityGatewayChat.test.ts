@@ -225,6 +225,29 @@ describe("UnityGatewayChatProvider models", () => {
         expect(s.listings()).toBe(2);
     });
 
+    it("declares image input only for Claude and numbered GPT models", async () => {
+        const s = setup();
+        s.routes.models = () =>
+            services(
+                "system.ai.claude-sonnet-4-6",
+                "system.ai.gpt-5-6",
+                "system.ai.gpt-oss-120b",
+                "system.ai.glm-5-3",
+            );
+        await s.gateway.signIn("ug");
+
+        expect(
+            Object.fromEntries(
+                (await s.listModels()).map((m) => [m.name, m.capabilities.imageInput]),
+            ),
+        ).toEqual({
+            "claude-sonnet-4-6": true,
+            "gpt-5-6": true,
+            "gpt-oss-120b": false,
+            "glm-5-3": false,
+        });
+    });
+
     it("reports the gateway's token limits, leaving room for the reply, and the defaults for other models", async () => {
         const s = setup();
         s.routes.models = () =>

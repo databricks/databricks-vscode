@@ -31,7 +31,7 @@ const model: LanguageModelChatInformation = {
     version: "1",
     maxInputTokens: 128_000,
     maxOutputTokens: 4_096,
-    capabilities: { toolCalling: true },
+    capabilities: { toolCalling: true, imageInput: true },
 };
 const autoMode: ProvideLanguageModelChatResponseOptions = {
     toolMode: LanguageModelChatToolMode.Auto,
@@ -187,6 +187,24 @@ describe("toResponsesRequest", () => {
                 ],
             },
         ]);
+    });
+
+    it("drops images for a model without image input", () => {
+        const textOnly = { ...model, capabilities: { toolCalling: true, imageInput: false } };
+        const png = new Uint8Array([137, 80, 78, 71]);
+
+        expect(
+            toResponsesRequest(
+                textOnly,
+                [
+                    LanguageModelChatMessage.User([
+                        new LanguageModelTextPart("What is this?"),
+                        new LanguageModelDataPart(png, "image/png"),
+                    ]),
+                ],
+                autoMode,
+            ).input,
+        ).toEqual([{ role: "user", content: "What is this?" }]);
     });
 
     it("joins a message's text parts and drops the rest", () => {
