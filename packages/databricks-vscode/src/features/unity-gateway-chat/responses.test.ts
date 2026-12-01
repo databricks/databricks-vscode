@@ -31,7 +31,7 @@ const model: LanguageModelChatInformation = {
     version: "1",
     maxInputTokens: 128_000,
     maxOutputTokens: 4_096,
-    capabilities: { toolCalling: true },
+    capabilities: { toolCalling: true, imageInput: true },
 };
 const autoMode: ProvideLanguageModelChatResponseOptions = {
     toolMode: LanguageModelChatToolMode.Auto,
@@ -148,6 +148,63 @@ describe("toResponsesRequest", () => {
             call_id: "call-1",
             output: 'a{"b":1}{"c":2}',
         });
+    });
+
+    it("sends a user message's images as data URLs, in order with its text", () => {
+        const png = new Uint8Array([137, 80, 78, 71]);
+
+        expect(
+            input(
+                LanguageModelChatMessage.User([
+                    new LanguageModelTextPart("Compare "),
+                    new LanguageModelTextPart("this "),
+                    new LanguageModelDataPart(png, "image/png"),
+                    new LanguageModelTextPart("with that."),
+                ]),
+                LanguageModelChatMessage.User([new LanguageModelDataPart(png, "image/png")]),
+            ),
+        ).toEqual([
+            {
+                role: "user",
+                content: [
+                    { type: "input_text", text: "Compare this " },
+                    {
+                        type: "input_image",
+                        image_url: "data:image/png;base64,iVBORw==",
+                        detail: "auto",
+                    },
+                    { type: "input_text", text: "with that." },
+                ],
+            },
+            {
+                role: "user",
+                content: [
+                    {
+                        type: "input_image",
+                        image_url: "data:image/png;base64,iVBORw==",
+                        detail: "auto",
+                    },
+                ],
+            },
+        ]);
+    });
+
+    it("drops images for a model without image input", () => {
+        const textOnly = { ...model, capabilities: { toolCalling: true, imageInput: false } };
+        const png = new Uint8Array([137, 80, 78, 71]);
+
+        expect(
+            toResponsesRequest(
+                textOnly,
+                [
+                    LanguageModelChatMessage.User([
+                        new LanguageModelTextPart("What is this?"),
+                        new LanguageModelDataPart(png, "image/png"),
+                    ]),
+                ],
+                autoMode,
+            ).input,
+        ).toEqual([{ role: "user", content: "What is this?" }]);
     });
 
     it("joins a message's text parts and drops the rest", () => {
