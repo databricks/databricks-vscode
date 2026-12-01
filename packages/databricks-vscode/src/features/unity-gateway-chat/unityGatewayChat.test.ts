@@ -238,13 +238,13 @@ describe("UnityGatewayChatProvider models", () => {
 
         expect(
             Object.fromEntries(
-                (await s.listModels()).map((m) => [m.name, m.capabilities.imageInput]),
+                (await s.listModels()).map((m) => [m.id, m.capabilities.imageInput]),
             ),
         ).toEqual({
-            "claude-sonnet-4-6": true,
-            "gpt-5-6": true,
-            "gpt-oss-120b": false,
-            "glm-5-3": false,
+            "system.ai.claude-sonnet-4-6": true,
+            "system.ai.gpt-5-6": true,
+            "system.ai.gpt-oss-120b": false,
+            "system.ai.glm-5-3": false,
         });
     });
 
