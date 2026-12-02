@@ -2,19 +2,18 @@
 
 ## packages/databricks-vscode
 
-Version 3 is now the release version. These notes compare it with version 2.24.1. Your bundle projects and profiles carry over, and so do your settings, apart from the ones listed under "Changed or removed". To go back to version 2, open Databricks in the Extensions view, choose "Install Specific Version..." and pick 2.24.1.
+The first release of version 3. These notes compare it with version 2.23.1. Your bundle projects and profiles carry over, and so do your settings, apart from the ones listed under "Changed or removed". Version 3 is on the VS Code Marketplace and Open VSX, so Cursor and other editors that install from Open VSX get it too. A Databricks remote session installs version 3 in its remote window when the remote VS Code is 1.128 or later. To go back to version 2, open Databricks in the Extensions view, choose "Install Specific Version..." and pick 2.24.1.
 
 ### New
 
 - A **Connection** view at the top of the Databricks sidebar shows the window's workspace connection and its Unity Gateway connection, each with its profile, host, workspace and user.
-- **Unity Gateway models in VS Code Chat**, under "Databricks", once you sign in with "Databricks: Sign in to Unity Gateway". Unity Gateway has a sign-in of its own, which can be another workspace than your project's. In 2.24.1 it's behind the `chat.unityGateway` experiment. It isn't available in Cursor or in a Databricks remote session.
+- **Unity Gateway models in VS Code Chat**, under "Databricks", once you sign in with "Databricks: Sign in to Unity Gateway". Unity Gateway has a sign-in of its own, which can be another workspace than your project's. In 2.23.1 it was behind the `chat.unityGateway` experiment. It isn't available in Cursor or in a Databricks remote session.
 - A **Models & AI tools** view shows how many models Unity Gateway offers, where they come from, and the AI tools, with or without a folder open. Clicking the Models row opens Chat's model picker.
 - **Unified hosts** (one URL for an account and its workspaces): the sign-in wizard asks for the workspace before the browser opens, and a profile that is signed in to the account but names no workspace shows a "Select a workspace" button. The wizard doesn't offer a personal access token there, because the CLI can't save a workspace for one.
 - When the window is connected to a workspace, "Create a new Databricks project" asks only for the parent folder, and the new project uses that workspace's profile.
 - The Python, Python Debugger, Jupyter and YAML extensions are an extension pack: installed with Databricks, and started only when a feature needs one.
-- Version 3 is also on Open VSX, so Cursor and other editors that install from it get it too. Unity Gateway models in Chat aren't available in Cursor.
-- A Databricks remote session's window also installs version 3, when the remote VS Code is 1.128 or later.
-- The bundled Databricks CLI is 1.28.0 (2.24.1 has 1.27.0). On serverless CPU compute, an SSH tunnel now uses environment version 5, so the first connection after the update starts a new server.
+- Unity Gateway's Claude and GPT models (not gpt-oss) receive images you attach in Chat. Other models, Gemini included, don't yet.
+- Chat's model picker shows readable names for Unity Gateway models, such as "Claude Sonnet 5.5", instead of their service names.
 
 ### Fixed
 
@@ -37,7 +36,8 @@ Version 3 is now the release version. These notes compare it with version 2.24.1
 - Before a setup has run, the "Select compute", "Set up Python environment" and "Attach a cluster" rows are no longer red.
 - Code run with Databricks Connect, and notebook kernels, no longer see `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`, `ARM_TENANT_ID`, `ARM_USE_MSI` or `GOOGLE_CREDENTIALS` from VS Code's environment, outside a Databricks remote session: the Databricks SDK there signs in with the project's profile. If your code needs them, set them in `python.envFile` and give the profile an explicit `auth_type`.
 - The `databricks.logs.*` settings are gone. Set the level of the "Databricks Logs" output with "Developer: Set Log Level...".
-- Migrating a `project.json` project to a bundle is no longer offered. To migrate one, open it with version 2.24.1 first.
+- Migrating a `project.json` project to a bundle is no longer offered. To migrate one, open it with version 2.23 first.
+- The bundled Databricks CLI is 1.28.0 (2.23.1 had 1.24.0). On serverless CPU compute, an SSH tunnel now uses environment version 5, so the first connection after the update starts a new server.
 
 # Release: v3.1.0
 
