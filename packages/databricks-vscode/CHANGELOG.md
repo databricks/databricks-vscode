@@ -9,17 +9,8 @@ The first release of version 3. These notes compare it with version 2.23.1. Your
 - A **Connection** view at the top of the Databricks sidebar shows the window's workspace connection and its Unity Gateway connection, each with its profile, host, workspace and user.
 - **Unity Gateway models in VS Code Chat**, under "Databricks", once you sign in with "Databricks: Sign in to Unity Gateway". Unity Gateway has a sign-in of its own, which can be another workspace than your project's. In 2.23.1 it was behind the `chat.unityGateway` experiment. It isn't available in Cursor or in a Databricks remote session.
 - A **Models & AI tools** view shows how many models Unity Gateway offers, where they come from, and the AI tools, with or without a folder open. Clicking the Models row opens Chat's model picker.
-- **Unified hosts** (one URL for an account and its workspaces): the sign-in wizard asks for the workspace before the browser opens, and a profile that is signed in to the account but names no workspace shows a "Select a workspace" button. The wizard doesn't offer a personal access token there, because the CLI can't save a workspace for one.
-- When the window is connected to a workspace, "Create a new Databricks project" asks only for the parent folder, and the new project uses that workspace's profile.
 - The Python, Python Debugger, Jupyter and YAML extensions are an extension pack: installed with Databricks, and started only when a feature needs one.
-- Unity Gateway's Claude and GPT models (not gpt-oss) receive images you attach in Chat. Other models, Gemini included, don't yet.
 - Chat's model picker shows readable names for Unity Gateway models, such as "Claude Sonnet 5.5", instead of their service names.
-
-### Fixed
-
-- A Databricks config file the extension creates is readable only by you.
-- On Windows, non-ASCII text in the project's environment file and in notebooks run with `%run` reaches Python as written.
-- A "Run File as Workflow" run on serverless compute that fails is no longer retried by serverless auto-optimization, so the failure shows at once and the file doesn't run more than once.
 
 ### Changed or removed
 
