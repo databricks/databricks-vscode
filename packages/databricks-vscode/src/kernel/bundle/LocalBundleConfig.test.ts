@@ -21,7 +21,8 @@ targets:
                     name: "dev",
                     host: "https://a.cloud.databricks.com",
                     profile: undefined,
-                    mode: undefined,
+                    mode: "development",
+                    declaredMode: undefined,
                     default: false,
                 },
             ],
@@ -59,6 +60,55 @@ targets:
             ["prod", "production", false],
         ]);
         expect(c.defaultTarget).toBe("dev");
+    });
+
+    it("treats a target with no mode, or an empty one, as development, as 2.x did", () => {
+        const c = config(`
+targets:
+  none: {}
+  empty: {mode: }
+  blank: {mode: ""}
+  bare:
+`);
+        expect(c.targets.map((t) => t.mode)).toEqual([
+            "development",
+            "development",
+            "development",
+            "development",
+        ]);
+        expect(c.targets.map((t) => t.declaredMode)).toEqual([
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+        ]);
+    });
+
+    it("lets the last map of a << merge-key list win, as the CLI and 2.x do", () => {
+        const c = config(`
+targets:
+  dev: &dev {mode: development, workspace: {host: https://d.cloud.databricks.com}}
+  prod: &prod {mode: production, workspace: {host: https://p.cloud.databricks.com}}
+  both: {<<: [*dev, *prod]}
+`);
+        expect(c.targets[2]).toMatchObject({
+            name: "both",
+            mode: "production",
+            host: "https://p.cloud.databricks.com",
+        });
+    });
+
+    it("reads a mode and host that a << merge key gives the target, as 2.x and the CLI do", () => {
+        const c = config(`
+targets:
+  prod: &prod {mode: production, workspace: {host: https://p.cloud.databricks.com}}
+  copy: {<<: *prod}
+`);
+        expect(c.targets[1]).toMatchObject({
+            name: "copy",
+            mode: "production",
+            host: "https://p.cloud.databricks.com",
+        });
     });
 
     it("ignores an unknown mode, and a default that isn't literally true", () => {
@@ -123,7 +173,23 @@ targets:
         );
         expect(c.targets.map((t) => [t.name, t.host, t.mode])).toEqual([
             ["dev", "https://later.cloud.databricks.com", "development"],
-            ["extra", undefined, undefined],
+            ["extra", undefined, "development"],
+        ]);
+    });
+
+    it("keeps the root file's target and workspace under an included file's nulls, as the CLI and 2.x do", () => {
+        const c = config(
+            `workspace: {host: https://a.cloud.databricks.com}\ntargets: {prod: {mode: production, default: true}}`,
+            `workspace:\ntargets:\n  prod:\n  added:\n`,
+        );
+        expect(c.targets).toMatchObject([
+            {
+                name: "prod",
+                mode: "production",
+                host: "https://a.cloud.databricks.com",
+                default: true,
+            },
+            { name: "added", mode: "development", host: "https://a.cloud.databricks.com" },
         ]);
     });
 

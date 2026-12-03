@@ -21,7 +21,9 @@ const DESTROY_WARNING =
 const run = (command: string, ...args: unknown[]) => vscode.commands.get(command)?.(...args);
 
 /** The real kernel, connected to a project whose target `dev` has the given mode. */
-async function setup(options: { mode?: string; signedIn?: boolean; unified?: boolean } = {}) {
+async function setup(
+    options: { mode?: string; targets?: string; signedIn?: boolean; unified?: boolean } = {},
+) {
     const t = tempDir();
     // A unified host serves many workspaces: the profile names one with `workspace_id`.
     const host = options.unified ? UNIFIED : A;
@@ -32,10 +34,9 @@ async function setup(options: { mode?: string; signedIn?: boolean; unified?: boo
             : `[DEFAULT]\nhost = ${host}\ntoken = dapi-default\n${options.unified ? "workspace_id = 1234\n" : ""}`,
     );
     const mode = options.mode === undefined ? "" : `, mode: ${options.mode}`;
-    t.write(
-        "project/databricks.yml",
-        `bundle: {name: demo}\ntargets:\n  dev: {default: true${mode}, workspace: {host: ${host}}}\n`,
-    );
+    const targets =
+        options.targets ?? `  dev: {default: true${mode}, workspace: {host: ${host}}}\n`;
+    t.write("project/databricks.yml", `bundle: {name: demo}\ntargets:\n${targets}`);
     const root = t.path("project");
     vscode.folders = [root];
     const kernel = fakeKernel({
@@ -132,13 +133,27 @@ describe("deploy and destroy commands", () => {
         s.kernel.dispose();
     });
 
-    it("asks for a target without a mode too", async () => {
+    it("asks before deploying a target whose production mode comes from a << merge key", async () => {
+        // Validate reports no mode here, so the YAML alone decides.
+        const s = await setup({
+            targets: `  prod: &prod {mode: production, workspace: {host: ${A}}}\n  dev: {<<: *prod, default: true}\n`,
+        });
+        vscode.nextMessageChoice = undefined;
+        await s.run(DEPLOY);
+        expect(vscode.infos.map((i) => i.message)).toEqual([
+            'Deploying the bundle to Production target "dev".',
+        ]);
+        expect(s.operations()).toEqual([]);
+        s.kernel.dispose();
+    });
+
+    it("deploys a target without a mode without asking: it counts as development, as in 2.x", async () => {
         const s = await setup();
         await s.run(DEPLOY);
         expect(vscode.infos.map((i) => i.message)).toEqual([
-            'Deploying the bundle to  target "dev".',
+            'Deployed the bundle to target "dev".',
         ]);
-        expect(s.operations()).toEqual([]);
+        expect(s.operations()).toEqual([["bundle", "deploy", "--target", "dev", "--verbose"]]);
         s.kernel.dispose();
     });
 
