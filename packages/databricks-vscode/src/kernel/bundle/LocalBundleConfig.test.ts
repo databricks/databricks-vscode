@@ -156,6 +156,22 @@ targets:
         ]);
     });
 
+    it("keeps the root file's target and workspace under an included file's nulls, as the CLI and 2.x do", () => {
+        const c = config(
+            `workspace: {host: https://a.cloud.databricks.com}\ntargets: {prod: {mode: production, default: true}}`,
+            `workspace:\ntargets:\n  prod:\n  added:\n`,
+        );
+        expect(c.targets).toMatchObject([
+            {
+                name: "prod",
+                mode: "production",
+                host: "https://a.cloud.databricks.com",
+                default: true,
+            },
+            { name: "added", mode: "development", host: "https://a.cloud.databricks.com" },
+        ]);
+    });
+
     it("has no targets for an empty or scalar document", () => {
         expect(localBundleConfig([undefined]).targets).toEqual([]);
         expect(localBundleConfig(["just a string"]).targets).toEqual([]);

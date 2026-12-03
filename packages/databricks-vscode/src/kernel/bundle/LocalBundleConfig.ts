@@ -51,13 +51,17 @@ const asString = (v: unknown): string | undefined =>
 
 /**
  * Deep-merges the root file and the included files, in order. Objects merge
- * key by key and later files win, as `lodash.merge` did in the old
- * `BundleFileSet`. Arrays and scalars are replaced.
+ * key by key and later files win, as in the old `BundleFileSet`. Arrays and
+ * scalars are replaced. A later null keeps the earlier value, as the CLI does:
+ * a target block left empty in an included file doesn't wipe the root's.
  */
 export function mergeBundleDocuments(documents: readonly unknown[]): YamlObject {
     const merge = (into: YamlObject, from: YamlObject): YamlObject => {
         for (const [key, value] of Object.entries(from)) {
             const existing = into[key];
+            if (value === null && existing !== undefined) {
+                continue;
+            }
             into[key] =
                 isObject(existing) && isObject(value) ? merge({ ...existing }, value) : value;
         }
