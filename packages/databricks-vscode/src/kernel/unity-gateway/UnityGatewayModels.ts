@@ -34,7 +34,8 @@ const LIMITS_TIMEOUT_MS = 10_000;
 /**
  * The models of the Unity Gateway sign-in's workspace: the `system.ai` model
  * services that name the unified Responses route, the only API chat speaks,
- * with the token limits the gateway reports for some of them.
+ * except those that fail agent mode, with the token limits the gateway
+ * reports for some of them.
  * Listed when the sign-in connects, once per connection; a failed listing is
  * tried again on the next `list()`. Idle while signed out.
  */
@@ -226,11 +227,20 @@ function withLimits(
     });
 }
 
+// These reject JSON Schema keywords that VS Code's own tools or common MCP
+// tools send (minItems, pattern, exclusiveMinimum), so agent mode fails with
+// a 400. Hidden until the gateway accepts the keywords for them.
+const AGENT_MODE_FAILS = /^(gemini-|gemma-|llama-4-maverick|qwen3-next-)/;
+
 function toModel(service: ModelService): UnityGatewayModel | undefined {
     // A few models the unified route serves don't name it. They're left out until the listing does.
     const id = service.name?.replace(/^model-services\//, "");
     if (!service.supportedApiTypes?.includes("mlflow/v1/responses") || !id) {
         return undefined;
     }
-    return { id, name: modelDisplayName(id), family: id.split(".").at(-1) ?? id };
+    const family = id.split(".").at(-1) ?? id;
+    if (AGENT_MODE_FAILS.test(family)) {
+        return undefined;
+    }
+    return { id, name: modelDisplayName(id), family };
 }

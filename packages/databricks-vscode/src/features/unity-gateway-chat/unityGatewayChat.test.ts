@@ -251,7 +251,7 @@ describe("UnityGatewayChatProvider models", () => {
     it("reports the gateway's token limits, leaving room for the reply, and the defaults for other models", async () => {
         const s = setup();
         s.routes.models = () =>
-            services("system.ai.claude-opus-5-5", "system.ai.gemini-3-pro", "system.ai.odd");
+            services("system.ai.claude-opus-5-5", "system.ai.gpt-5-5", "system.ai.odd");
         s.routes.limits = () => ({
             body: {
                 data: [
@@ -271,7 +271,7 @@ describe("UnityGatewayChatProvider models", () => {
 
         expect(models.map((m) => [m.id, m.maxInputTokens, m.maxOutputTokens])).toEqual([
             ["system.ai.claude-opus-5-5", 872_000, 128_000],
-            ["system.ai.gemini-3-pro", 128_000, 4_096],
+            ["system.ai.gpt-5-5", 128_000, 4_096],
             ["system.ai.odd", 128_000, 4_096],
         ]);
     });

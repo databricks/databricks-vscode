@@ -101,6 +101,27 @@ describe("UnityGatewayModels", () => {
         expect(url.searchParams.get("parent")).toBe("schemas/system.ai");
     });
 
+    it("leaves out the models that reject agent mode's tool schemas", async () => {
+        const s = setup(() => ({
+            body: {
+                model_services: responses(
+                    "system.ai.gemini-4-carbon",
+                    "system.ai.gemma-3-12b",
+                    "system.ai.llama-4-maverick",
+                    "system.ai.qwen3-next-80b-a3b-instruct",
+                    "system.ai.qwen35-122b-a10b",
+                    "system.ai.claude-sonnet-5-5",
+                ),
+            },
+        }));
+        await s.gateway.signIn("ug");
+
+        expect((await s.models.list()).map(({ id }) => id)).toEqual([
+            "system.ai.claude-sonnet-5-5",
+            "system.ai.qwen35-122b-a10b",
+        ]);
+    });
+
     it("names each model for the picker from its service name, with acronyms in capitals", async () => {
         const s = setup(() => ({
             body: {
@@ -110,7 +131,7 @@ describe("UnityGatewayModels", () => {
                     "system.ai.dbrx-instruct",
                     "system.ai.gpt-5.1-codex",
                     "system.ai.glm-4-7",
-                    "system.ai.llama-4-maverick",
+                    "system.ai.llama-4-scout",
                     "system.ai.model-2026-01-15",
                 ),
             },
@@ -123,7 +144,7 @@ describe("UnityGatewayModels", () => {
             ["system.ai.dbrx-instruct", "DBRX Instruct"],
             ["system.ai.glm-4-7", "GLM 4.7"],
             ["system.ai.gpt-5.1-codex", "GPT 5.1 Codex"],
-            ["system.ai.llama-4-maverick", "Llama 4 Maverick"],
+            ["system.ai.llama-4-scout", "Llama 4 Scout"],
             ["system.ai.model-2026-01-15", "Model 2026.01.15"],
         ]);
     });
@@ -154,7 +175,7 @@ describe("UnityGatewayModels", () => {
                     model_services: responses(
                         "model-services/system.ai.claude-opus-5-5",
                         "model-services/system.ai.model-a",
-                        "model-services/system.ai.gemini-3-pro",
+                        "model-services/system.ai.gpt-5-5",
                     ),
                 },
             }),
@@ -189,7 +210,7 @@ describe("UnityGatewayModels", () => {
                 family: "claude-opus-5-5",
                 limits: { input: 1_000_000, output: 128_000 },
             },
-            { id: "system.ai.gemini-3-pro", name: "Gemini 3 Pro", family: "gemini-3-pro" },
+            { id: "system.ai.gpt-5-5", name: "GPT 5.5", family: "gpt-5-5" },
             {
                 id: "system.ai.model-a",
                 name: "Model A",
