@@ -25,9 +25,8 @@ import { IncompleteReplyError, StreamError, UnfinishedReplyError } from "./reply
 /**
  * A streaming Responses request with the whole conversation: the route keeps
  * no state between turns. Tool schemas are sent as given. The output is capped
- * at the model's listed limit, since without a cap the gateway applies a default
- * that cuts long replies; without a listed limit it isn't capped, as some
- * models reject a cap above their own limit. Ported from the old extension.
+ * only when a cap is given: without one, the gateway applies its default.
+ * Ported from the old extension.
  */
 export function toResponsesRequest(
     model: LanguageModelChatInformation,

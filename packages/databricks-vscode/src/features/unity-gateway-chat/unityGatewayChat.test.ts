@@ -18,6 +18,7 @@ import type {
     CancellationToken,
     LanguageModelChatInformation,
     LanguageModelChatRequestMessage,
+    LanguageModelChatTool,
     LanguageModelResponsePart,
 } from "vscode";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -180,6 +181,27 @@ async function chat(
         cancellation,
     );
     return reported;
+}
+
+/** Chats with an image-reading model in one user message of these parts, with only these tools. */
+async function send(
+    provider: UnityGatewayChatProvider,
+    parts: (string | LanguageModelDataPart)[],
+    tools?: LanguageModelChatTool[],
+): Promise<void> {
+    await provider.provideLanguageModelChatResponse(
+        { ...model, capabilities: { toolCalling: true, imageInput: true } },
+        [
+            LanguageModelChatMessage.User(
+                parts.map((part) =>
+                    typeof part === "string" ? new LanguageModelTextPart(part) : part,
+                ),
+            ),
+        ],
+        { tools, toolMode: LanguageModelChatToolMode.Auto },
+        { report: () => {} },
+        token(),
+    );
 }
 
 const failure = (promise: Promise<unknown>) =>
@@ -459,6 +481,43 @@ describe("UnityGatewayChatProvider chat", () => {
         await s.listModels();
 
         await chat(s.provider);
+
+        expect(s.sent(0)).not.toHaveProperty("max_output_tokens");
+    });
+
+    it("leaves room in the window for the prompt, its images and its tools, at three characters a token", async () => {
+        const s = setup();
+        s.routes.limits = () => ({
+            body: {
+                data: [{ id: "system.ai.gpt-5", max_input_tokens: 200_000, max_tokens: 128_000 }],
+            },
+        });
+        await s.gateway.signIn("ug");
+        await s.listModels();
+        const text = "x".repeat(300_000);
+        const tool = { name: "t", description: "", inputSchema: {} };
+        tool.description = "d".repeat(30_000 - JSON.stringify(tool).length);
+
+        await send(s.provider, [text]);
+        await send(s.provider, [text, new LanguageModelDataPart(new Uint8Array(1), "image/png")]);
+        await send(s.provider, [text], [tool]);
+
+        expect([0, 1, 2].map((i) => s.sent(i).max_output_tokens)).toEqual([
+            100_000, 99_000, 90_000,
+        ]);
+    });
+
+    it("sends no output cap when the window leaves no more room than the gateway's default", async () => {
+        const s = setup();
+        s.routes.limits = () => ({
+            body: {
+                data: [{ id: "system.ai.gpt-5", max_input_tokens: 200_000, max_tokens: 64_000 }],
+            },
+        });
+        await s.gateway.signIn("ug");
+        await s.listModels();
+
+        await send(s.provider, ["x".repeat(576_000)]);
 
         expect(s.sent(0)).not.toHaveProperty("max_output_tokens");
     });
