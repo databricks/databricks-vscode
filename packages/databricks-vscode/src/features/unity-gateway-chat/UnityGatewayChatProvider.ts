@@ -134,13 +134,22 @@ export class UnityGatewayChatProvider implements LanguageModelChatProvider, Disp
                 "Sign in to Unity Gateway in the Databricks extension to use Databricks models.",
             );
         }
+        // Not `model.maxOutputTokens`: for a model without a listed limit, that's a guess that would cut it short.
+        const listed = this.gateway.models.value;
+        const maxOutputTokens =
+            listed.status === "ready"
+                ? listed.value.find((m) => m.id === model.id)?.limits?.output
+                : undefined;
         const controller = new AbortController();
         let cancellation: Disposable | undefined;
         try {
             cancellation = token.onCancellationRequested(() => controller.abort());
             const events = connection.api
                 .get(UnityGatewayResponsesClient)
-                .createResponse(toResponsesRequest(model, messages, options), controller.signal);
+                .createResponse(
+                    toResponsesRequest(model, messages, options, maxOutputTokens),
+                    controller.signal,
+                );
             for await (const part of toResponseParts(events, () => chat.streamStarted())) {
                 chat.partShown();
                 progress.report(part);

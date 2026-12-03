@@ -132,6 +132,7 @@ function setup(options: { session?: boolean; isCursor?: boolean; workspaceId?: s
             model: string;
             input: { type?: string; role?: string }[];
             tools: { name: string }[];
+            max_output_tokens?: number;
         } => {
             const body = http.to(RESPONSES)[index]?.body;
             return JSON.parse(typeof body === "string" ? body : "");
@@ -435,6 +436,31 @@ describe("UnityGatewayChatProvider chat", () => {
             "function_call_output",
         ]);
         expect(s.sent(1).tools[0]?.name).toBe("read_file");
+    });
+
+    it("caps the output at the model's listed limit, not at the picker's default", async () => {
+        const s = setup();
+        s.routes.limits = () => ({
+            body: {
+                data: [{ id: "system.ai.gpt-5", max_input_tokens: 1_000_000, max_tokens: 128_000 }],
+            },
+        });
+        await s.gateway.signIn("ug");
+        await s.listModels();
+
+        await chat(s.provider);
+
+        expect(s.sent(0).max_output_tokens).toBe(128_000);
+    });
+
+    it("sends no output cap for a model without a listed limit", async () => {
+        const s = setup();
+        await s.gateway.signIn("ug");
+        await s.listModels();
+
+        await chat(s.provider);
+
+        expect(s.sent(0)).not.toHaveProperty("max_output_tokens");
     });
 
     it("asks to sign in when signed out, with a plain error that has no stack", async () => {

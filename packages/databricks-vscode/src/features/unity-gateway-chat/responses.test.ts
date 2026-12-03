@@ -68,7 +68,7 @@ const incomplete = {
 };
 
 describe("toResponsesRequest", () => {
-    it("builds a streaming request for the model, with no output cap or model options", () => {
+    it("builds a streaming request for the model, with no output cap when none is given, and no model options", () => {
         expect(
             toResponsesRequest(model, [LanguageModelChatMessage.User("Hi")], {
                 ...autoMode,
@@ -79,6 +79,10 @@ describe("toResponsesRequest", () => {
             input: [{ role: "user", content: "Hi" }],
             stream: true,
         });
+    });
+
+    it("caps the output at the limit it's given", () => {
+        expect(toResponsesRequest(model, [], autoMode, 128_000).max_output_tokens).toBe(128_000);
     });
 
     it("sends each message with its role, including the system prompt", () => {
