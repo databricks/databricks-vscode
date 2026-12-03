@@ -79,7 +79,7 @@ export function localBundleConfig(documents: readonly unknown[]): LocalBundleCon
             ...topWorkspace,
             ...(isObject(target.workspace) ? target.workspace : {}),
         };
-        const mode = target.mode ?? "development";
+        const mode = asString(target.mode) ?? "development";
         const targetBundle = isObject(target.bundle) ? target.bundle : {};
         targets.push({
             name,

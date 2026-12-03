@@ -66,9 +66,28 @@ targets:
 targets:
   none: {}
   empty: {mode: }
+  blank: {mode: ""}
   bare:
 `);
-        expect(c.targets.map((t) => t.mode)).toEqual(["development", "development", "development"]);
+        expect(c.targets.map((t) => t.mode)).toEqual([
+            "development",
+            "development",
+            "development",
+            "development",
+        ]);
+    });
+
+    it("reads a mode and host that a << merge key gives the target, as 2.x and the CLI do", () => {
+        const c = config(`
+targets:
+  prod: &prod {mode: production, workspace: {host: https://p.cloud.databricks.com}}
+  copy: {<<: *prod}
+`);
+        expect(c.targets[1]).toMatchObject({
+            name: "copy",
+            mode: "production",
+            host: "https://p.cloud.databricks.com",
+        });
     });
 
     it("ignores an unknown mode, and a default that isn't literally true", () => {

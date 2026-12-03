@@ -47,7 +47,8 @@ export async function findRootFile(root: string): Promise<string | undefined> {
 
 export function parseBundleYaml(content: string): unknown {
     // Bundles may use many aliases (#1706); the default limit of 100 is too low.
-    return yaml.parse(content, { maxAliasCount: -1 });
+    // `merge` applies `<<` merge keys, as the CLI and 2.x do.
+    return yaml.parse(content, { maxAliasCount: -1, merge: true });
 }
 
 /** Reads and parses the bundle rooted in `root`. Never throws for bad files. */

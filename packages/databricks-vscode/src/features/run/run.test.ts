@@ -33,7 +33,7 @@ async function setup(options: { mode?: string | null; clusterState?: string } = 
     const config = t.write(".databrickscfg", `[DEFAULT]\nhost = ${A}\ntoken = dapi-default\n`);
     t.write(
         "project/databricks.yml",
-        `bundle: {name: demo}\ntargets:\n  dev: {default: true, ${mode === null ? "" : `mode: ${mode}, `}workspace: {host: ${A}}}\n`,
+        `bundle: {name: demo}\ntargets:\n  dev: {default: true, ${mode === null ? "" : `mode: ${JSON.stringify(mode)}, `}workspace: {host: ${A}}}\n`,
     );
     const program = t.write("project/nested/hello.py", "print('hello world')\n");
     const notebook = t.write("project/nb.py", "# Databricks notebook source\nprint(1)\n");
@@ -65,7 +65,8 @@ async function setup(options: { mode?: string | null; clusterState?: string } = 
             bundle: {
                 name: "demo",
                 target: args[3],
-                mode: mode ?? undefined,
+                // The CLI leaves an empty mode out.
+                mode: mode || undefined,
                 cluster_id: "c-1",
             },
             workspace: { file_path: FILES },
@@ -356,18 +357,21 @@ describe("run", () => {
         s.kernel.dispose();
     });
 
-    it("runs a file on a target without a mode: it counts as development, as in 2.x", async () => {
-        const s = await setup({ mode: null });
-        s.commands.result = {
-            status: "Finished",
-            results: { resultType: "text", data: "hello world" },
-        };
-        s.commands.contextPolls = 0;
-        s.commands.pollsUntilDone = 0;
-        const session = s.session("databricks", { program: s.program });
-        await expect.poll(session.terminated).toBe(true);
-        expect(vscode.errors.map((e) => e.message)).toEqual([]);
-        expect(session.output()).toContain("hello world\n");
-        s.kernel.dispose();
-    });
+    it.each([null, ""])(
+        "runs a file on a target with mode %j: it counts as development",
+        async (mode) => {
+            const s = await setup({ mode });
+            s.commands.result = {
+                status: "Finished",
+                results: { resultType: "text", data: "hello world" },
+            };
+            s.commands.contextPolls = 0;
+            s.commands.pollsUntilDone = 0;
+            const session = s.session("databricks", { program: s.program });
+            await expect.poll(session.terminated).toBe(true);
+            expect(vscode.errors.map((e) => e.message)).toEqual([]);
+            expect(session.output()).toContain("hello world\n");
+            s.kernel.dispose();
+        },
+    );
 });
