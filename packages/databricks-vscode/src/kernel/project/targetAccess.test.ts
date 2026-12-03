@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BundleFilesSnapshot } from "../bundle/BundleFiles";
+import { parseBundleYaml, type BundleFilesSnapshot } from "../bundle/BundleFiles";
 import { isDatabricksDomain } from "../connection/hostMatching";
 import { SESSION_HOST, SESSION_WORKSPACE_ID } from "../../test-support/sessionEnv";
 import {
@@ -92,6 +92,32 @@ describe("targetWorkspaceOf", () => {
                 { targets: { dev: { workspace: { profile: "b" } } } },
             ),
             { kind: "unresolved", reason: "multi-file" },
+        ],
+        [
+            "a merge key's host, as the CLI reads it",
+            files(
+                parseBundleYaml(
+                    `targets:\n  base: &base {workspace: {host: ${OTHER}}}\n  dev: {<<: *base}\n`,
+                ),
+            ),
+            { kind: "host", host: OTHER },
+        ],
+        [
+            "the last map's host in a merge-key list, as the CLI reads it",
+            files(
+                parseBundleYaml(
+                    `targets:\n  ours: &ours {workspace: {host: ${SESSION_HOST}}}\n  theirs: &theirs {workspace: {host: ${OTHER}}}\n  dev: {<<: [*ours, *theirs]}\n`,
+                ),
+            ),
+            { kind: "host", host: OTHER },
+        ],
+        [
+            "the root file's host under an included file's empty workspace or target",
+            files(
+                { include: ["resources/*.yml"], workspace: { host: OTHER }, ...dev() },
+                { workspace: null, targets: { dev: null } },
+            ),
+            { kind: "host", host: OTHER },
         ],
         [
             "a target the bundle doesn't define",

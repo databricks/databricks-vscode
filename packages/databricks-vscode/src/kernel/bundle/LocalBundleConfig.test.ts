@@ -84,6 +84,20 @@ targets:
         ]);
     });
 
+    it("lets the last map of a << merge-key list win, as the CLI and 2.x do", () => {
+        const c = config(`
+targets:
+  dev: &dev {mode: development, workspace: {host: https://d.cloud.databricks.com}}
+  prod: &prod {mode: production, workspace: {host: https://p.cloud.databricks.com}}
+  both: {<<: [*dev, *prod]}
+`);
+        expect(c.targets[2]).toMatchObject({
+            name: "both",
+            mode: "production",
+            host: "https://p.cloud.databricks.com",
+        });
+    });
+
     it("reads a mode and host that a << merge key gives the target, as 2.x and the CLI do", () => {
         const c = config(`
 targets:
