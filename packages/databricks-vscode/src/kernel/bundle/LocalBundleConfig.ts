@@ -13,6 +13,7 @@ export interface LocalTarget {
     readonly host?: string;
     /** `workspace.profile`, merged the same way. */
     readonly profile?: string;
+    /** Development when the target sets none, as in 2.x; undefined when it isn't a known mode. */
     readonly mode?: TargetMode;
     /**
      * The target's `cluster_id` or `compute_id`, else its `bundle`'s, else the top-level
@@ -78,7 +79,7 @@ export function localBundleConfig(documents: readonly unknown[]): LocalBundleCon
             ...topWorkspace,
             ...(isObject(target.workspace) ? target.workspace : {}),
         };
-        const mode = asString(target.mode);
+        const mode = target.mode ?? "development";
         const targetBundle = isObject(target.bundle) ? target.bundle : {};
         targets.push({
             name,

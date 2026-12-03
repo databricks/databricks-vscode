@@ -21,7 +21,7 @@ targets:
                     name: "dev",
                     host: "https://a.cloud.databricks.com",
                     profile: undefined,
-                    mode: undefined,
+                    mode: "development",
                     default: false,
                 },
             ],
@@ -59,6 +59,16 @@ targets:
             ["prod", "production", false],
         ]);
         expect(c.defaultTarget).toBe("dev");
+    });
+
+    it("treats a target with no mode, or an empty one, as development, as 2.x did", () => {
+        const c = config(`
+targets:
+  none: {}
+  empty: {mode: }
+  bare:
+`);
+        expect(c.targets.map((t) => t.mode)).toEqual(["development", "development", "development"]);
     });
 
     it("ignores an unknown mode, and a default that isn't literally true", () => {
@@ -123,7 +133,7 @@ targets:
         );
         expect(c.targets.map((t) => [t.name, t.host, t.mode])).toEqual([
             ["dev", "https://later.cloud.databricks.com", "development"],
-            ["extra", undefined, undefined],
+            ["extra", undefined, "development"],
         ]);
     });
 

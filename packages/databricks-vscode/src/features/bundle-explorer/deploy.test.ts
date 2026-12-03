@@ -132,13 +132,13 @@ describe("deploy and destroy commands", () => {
         s.kernel.dispose();
     });
 
-    it("asks for a target without a mode too", async () => {
+    it("deploys a target without a mode without asking: it counts as development, as in 2.x", async () => {
         const s = await setup();
         await s.run(DEPLOY);
         expect(vscode.infos.map((i) => i.message)).toEqual([
-            'Deploying the bundle to  target "dev".',
+            'Deployed the bundle to target "dev".',
         ]);
-        expect(s.operations()).toEqual([]);
+        expect(s.operations()).toEqual([["bundle", "deploy", "--target", "dev", "--verbose"]]);
         s.kernel.dispose();
     });
 

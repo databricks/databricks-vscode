@@ -206,7 +206,7 @@ describe("the project feature", () => {
             {
                 label: "Target",
                 description: "dev",
-                contextValue: "databricks.configuration.target.default",
+                contextValue: "databricks.configuration.target.development",
             },
         ]);
     });
