@@ -17,7 +17,10 @@ export const SYNC_STOP = "databricks.sync.stop";
 /** The target's mode is `development` (old name). Sync, and the Remote Folder's actions, need it. */
 export const IS_DEV_TARGET = contextKey<boolean>("databricks.context.bundle.isDevTarget");
 
-/** The resolved mode when validate has run for the target, else the YAML's (as deploy reads it). */
+/**
+ * The resolved mode when validate has run for the target, else the YAML's as written: in 2.x, a target
+ * with no mode counted as development for run and deploy, but not for Sync.
+ */
 function targetMode(ctx: FeatureContext, session: ProjectSession): string | undefined {
     const validated = ctx.kernel.bundle.validated.latest;
     if (
@@ -27,7 +30,7 @@ function targetMode(ctx: FeatureContext, session: ProjectSession): string | unde
     ) {
         return validated.config.bundle.mode;
     }
-    return session.project.config.targets.find((t) => t.name === session.target)?.mode;
+    return session.project.config.targets.find((t) => t.name === session.target)?.declaredMode;
 }
 
 /** Validate's destination for this session's target, while connected. */

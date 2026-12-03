@@ -15,6 +15,8 @@ export interface LocalTarget {
     readonly profile?: string;
     /** Development when the target sets none, as in 2.x; undefined when it isn't a known mode. */
     readonly mode?: TargetMode;
+    /** The mode as written, without that default: 2.x's Sync read this one. */
+    readonly declaredMode?: TargetMode;
     /**
      * The target's `cluster_id` or `compute_id`, else its `bundle`'s, else the top-level
      * `bundle`'s, as written: it may be a `${var.…}` reference that only validate resolves.
@@ -48,6 +50,9 @@ const isObject = (v: unknown): v is YamlObject =>
 
 const asString = (v: unknown): string | undefined =>
     typeof v === "string" && v.trim() !== "" ? v : undefined;
+
+const isTargetMode = (v: string | undefined): v is TargetMode =>
+    v === "development" || v === "staging" || v === "production";
 
 /**
  * Deep-merges the root file and the included files, in order. Objects merge
@@ -83,16 +88,15 @@ export function localBundleConfig(documents: readonly unknown[]): LocalBundleCon
             ...topWorkspace,
             ...(isObject(target.workspace) ? target.workspace : {}),
         };
-        const mode = asString(target.mode) ?? "development";
+        const writtenMode = asString(target.mode);
+        const declaredMode = isTargetMode(writtenMode) ? writtenMode : undefined;
         const targetBundle = isObject(target.bundle) ? target.bundle : {};
         targets.push({
             name,
             host: asString(workspace.host),
             profile: asString(workspace.profile),
-            mode:
-                mode === "development" || mode === "staging" || mode === "production"
-                    ? mode
-                    : undefined,
+            mode: writtenMode === undefined ? "development" : declaredMode,
+            declaredMode,
             clusterId: [target, targetBundle, topBundle]
                 .flatMap((o) => [asString(o.cluster_id), asString(o.compute_id)])
                 .find((id) => id !== undefined),

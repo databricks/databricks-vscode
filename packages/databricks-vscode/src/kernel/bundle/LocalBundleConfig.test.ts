@@ -22,6 +22,7 @@ targets:
                     host: "https://a.cloud.databricks.com",
                     profile: undefined,
                     mode: "development",
+                    declaredMode: undefined,
                     default: false,
                 },
             ],
@@ -74,6 +75,12 @@ targets:
             "development",
             "development",
             "development",
+        ]);
+        expect(c.targets.map((t) => t.declaredMode)).toEqual([
+            undefined,
+            undefined,
+            undefined,
+            undefined,
         ]);
     });
 

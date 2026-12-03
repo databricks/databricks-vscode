@@ -21,7 +21,7 @@ const GET_STATUS = "/api/2.0/workspace/get-status";
 const FILES = "/Workspace/Users/me/.bundle/demo/dev/files";
 const tempDir = useTempDirs();
 
-const validated = (target: string, mode: string) =>
+const validated = (target: string, mode: string | undefined) =>
     JSON.stringify({
         bundle: { name: "demo", target, mode },
         workspace: {
@@ -30,13 +30,16 @@ const validated = (target: string, mode: string) =>
         },
     });
 
-/** The real kernel, connected to a project with a development and a production target, with sync registered. */
+/**
+ * The real kernel, connected to a project with a development, a production and a mode-less target,
+ * with sync registered.
+ */
 async function setup(options: { target?: string } = {}) {
     const t = tempDir();
     const config = t.write(".databrickscfg", `[DEFAULT]\nhost = ${A}\ntoken = dapi-default\n`);
     t.write(
         "project/databricks.yml",
-        `bundle: {name: demo}\nvariables: {v: {default: x}}\ntargets:\n  dev: {default: true, mode: development, workspace: {host: ${A}}}\n  prod: {mode: production, workspace: {host: ${A}}}\n`,
+        `bundle: {name: demo}\nvariables: {v: {default: x}}\ntargets:\n  dev: {default: true, mode: development, workspace: {host: ${A}}}\n  prod: {mode: production, workspace: {host: ${A}}}\n  plain: {workspace: {host: ${A}}}\n`,
     );
     t.write("project/.databricks/bundle/dev/vscode.bundlevars.json", `{"v": "from-file"}`);
     const root = t.path("project");
@@ -50,7 +53,8 @@ async function setup(options: { target?: string } = {}) {
         files,
     });
     kernel.runner.on(["bundle", "validate"], (args) => ({
-        stdout: validated(args[3]!, args[3] === "dev" ? "development" : "production"),
+        // The CLI reports no mode for a target that sets none.
+        stdout: validated(args[3]!, { dev: "development", prod: "production" }[args[3]!]),
     }));
     kernel.runner.on(["bundle", "summary"], (args) => ({
         stdout: validated(args[3]!, "development"),
@@ -327,6 +331,17 @@ describe("sync", () => {
         expect(s.syncs()).toEqual([]);
         expect(vscode.errors.map((e) => e.message)).toEqual([
             'Sync is only available for targets in development mode. Target "prod" isn\'t.',
+        ]);
+        s.kernel.dispose();
+    });
+
+    it("refuses to sync a target with no mode, as 2.x did, though run and deploy count it as development", async () => {
+        const s = await setup({ target: "plain" });
+        expect(s.contextKeys.get(IS_DEV_TARGET.name)).toBe(false);
+        await s.run(SYNC_START);
+        expect(s.syncs()).toEqual([]);
+        expect(vscode.errors.map((e) => e.message)).toEqual([
+            'Sync is only available for targets in development mode. Target "plain" isn\'t.',
         ]);
         s.kernel.dispose();
     });
