@@ -1,3 +1,11 @@
+# Unreleased
+
+## packages/databricks-vscode
+
+### Fixed
+
+- Running a file works again on a bundle target with no `mode`, which counts as development, as in version 2.
+
 # Release: v3.2.0
 
 ## packages/databricks-vscode
