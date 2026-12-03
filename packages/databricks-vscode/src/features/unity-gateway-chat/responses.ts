@@ -24,14 +24,15 @@ import { IncompleteReplyError, StreamError, UnfinishedReplyError } from "./reply
 
 /**
  * A streaming Responses request with the whole conversation: the route keeps
- * no state between turns. Tool schemas are sent as given. It sets no output
- * cap: some models reject one above their own limit, which the gateway doesn't
- * report, so each model uses its default. Ported from the old extension.
+ * no state between turns. Tool schemas are sent as given. The output is capped
+ * only when a cap is given: without one, the gateway applies its default.
+ * Ported from the old extension.
  */
 export function toResponsesRequest(
     model: LanguageModelChatInformation,
     messages: readonly LanguageModelChatRequestMessage[],
     options: ProvideLanguageModelChatResponseOptions,
+    maxOutputTokens?: number,
 ): ResponsesRequest {
     const tools = (options.tools ?? []).map((tool): ResponsesFunctionTool => ({
         type: "function",
@@ -52,6 +53,7 @@ export function toResponsesRequest(
             tool_choice:
                 options.toolMode === LanguageModelChatToolMode.Required ? "required" : "auto",
         }),
+        ...(maxOutputTokens !== undefined && { max_output_tokens: maxOutputTokens }),
         stream: true,
     };
 }
