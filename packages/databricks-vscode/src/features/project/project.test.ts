@@ -253,7 +253,7 @@ describe("the project feature", () => {
         const t = tempDir();
         t.write(
             "databricks.yml",
-            "targets: {dev_test: {default: true, mode: development, workspace: {host: https://h}}, dev_test2: {mode: production}}",
+            "targets: {dev_test: {default: true, mode: development, workspace: {host: https://h}}, dev_test2: {mode: production}, plain: {}}",
         );
         const { kernel, state, rows, run, initialized, contextKeys } = setup([t.dir]);
         await initialized();
@@ -266,6 +266,7 @@ describe("the project feature", () => {
         expect(offered).toEqual([
             { label: "dev_test", description: "development", detail: "https://h" },
             { label: "dev_test2", description: "production", detail: undefined },
+            { label: "plain", description: "dev", detail: undefined },
         ]);
         expect(kernel.project.target.value).toBe("dev_test2");
         expect(state.get(PROJECT_TARGETS)).toEqual({ [t.dir]: "dev_test2" });
@@ -278,7 +279,7 @@ describe("the project feature", () => {
             return undefined;
         };
         await run(SELECT_TARGET);
-        expect(offered.map((i) => i.label)).toEqual(["dev_test2", "dev_test"]);
+        expect(offered.map((i) => i.label)).toEqual(["dev_test2", "dev_test", "plain"]);
         expect(vscode.errors).toEqual([]);
     });
 
