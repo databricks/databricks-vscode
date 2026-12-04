@@ -2,6 +2,10 @@
 
 ## packages/databricks-vscode
 
+### New
+
+- **Databricks: Send feedback**, in the Command Palette and the Project view's "..." menu, sends your feedback about the extension to Databricks, as the signed-in user, and shows its reference. You choose whether Databricks may contact you about it. A few days after you first sign in, the extension asks once whether you'd like to send feedback.
+
 ### Fixed
 
 - Running a file works again on a bundle target with no `mode`, which counts as development, as in version 2. Deploying such a target no longer asks for confirmation.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeCli, FakeProcessRunner } from "../../test-support/fakeCli";
-import { fakeSettings } from "../../test-support/fakes";
+import { fakeLog, fakeSettings } from "../../test-support/fakes";
 import { useTempDirs } from "../../test-support/tempDir";
 import {
     bundledCliMismatchWarning,
@@ -9,7 +9,7 @@ import {
     parseCliVersion,
     resolveCliPath,
 } from "./CliPaths";
-import { CliError } from "./Cli";
+import { Cli, CliError } from "./Cli";
 import { authLogin, authLoginArgs, authToken, LOGIN_TIMEOUT_SECONDS } from "./commands/auth";
 import { configure } from "./commands/configure";
 import { cliVersion } from "./commands/version";
@@ -276,6 +276,33 @@ describe("auth token", () => {
         const { cli, runner } = fakeCli();
         runner.on(["auth", "token"], { stdout: "{}" });
         await expect(authToken(cli, "dev", ctx)).rejects.toThrow();
+    });
+});
+
+describe("exec's log line", () => {
+    const logged = (log: ReturnType<typeof fakeLog>) =>
+        log.entries.filter((e) => e.message.startsWith("Running databricks")).map((e) => e.message);
+
+    it("shows the arguments it runs", async () => {
+        const log = fakeLog();
+        const runner = new FakeProcessRunner();
+        await new Cli(runner, () => "/ext/bin/databricks", log).exec(["version"], ctx);
+        expect(logged(log)).toEqual(["Running databricks version"]);
+    });
+
+    it("shows logArgs instead, and still runs the real arguments", async () => {
+        const log = fakeLog();
+        const runner = new FakeProcessRunner();
+        await new Cli(runner, () => "/ext/bin/databricks", log).exec(
+            ["feedback", "--", "private text"],
+            ctx,
+            {
+                logArgs: ["feedback", "--", "<message>"],
+            },
+        );
+        expect(runner.argv).toEqual([["feedback", "--", "private text"]]);
+        expect(logged(log)).toEqual(["Running databricks feedback -- <message>"]);
+        expect(JSON.stringify(log.entries)).not.toContain("private text");
     });
 });
 

@@ -11,7 +11,8 @@ A local stand-in for a Databricks workspace, so the whole e2e suite runs without
     - clusters: one shared, running cluster `0000-mock-cluster`, a terminated one `0001-mock-stopped` (`run-e2e.sh` passes it as `TEST_STOPPABLE_CLUSTER_ID`, so `compute_lifecycle` may start and stop it), and a job cluster that `filter_by` drops;
     - command execution and one-time runs, which "print" every `SELECT "<text>"` of the file they run;
     - Unity Catalog: `main`, `samples`, `system` and `UC_CATALOGS` (default 800) catalogs of another owner;
-    - gRPC (HTTP/2) for Databricks Connect, forwarded to `spark_connect.py`.
+    - gRPC (HTTP/2) for Databricks Connect, forwarded to `spark_connect.py`;
+    - `telemetry-ext`, which accepts every log, so `databricks feedback` succeeds; it appends each feedback entry to `$MOCK_DIR/feedback.log`, which the feedback spec reads.
 - **`spark_connect.py`**: a fake Spark Connect server on `127.0.0.1:15002`, enough for `spark.sql('SELECT "<text>"')` through databricks-connect. It runs in a venv with `databricks-connect~=17.3.0`, which `run-e2e.sh` creates with `uv` the first time.
 
 `run-e2e.sh` keeps its state in `$MOCK_DIR` (default `$TMPDIR/databricks-vscode-e2e-mock`): a self-signed certificate made with `openssl` (never committed), a CA bundle, the config file (`databrickscfg`), `requests.log` and the servers' output.

@@ -6,6 +6,7 @@ import { bundleVariables } from "./features/bundle-variables";
 import { bundleYaml } from "./features/bundle-yaml";
 import { compute } from "./features/compute";
 import { configurationView } from "./features/configuration-view";
+import { feedback } from "./features/feedback";
 import { connection } from "./features/connection";
 import { logs } from "./features/logs";
 import { onboarding } from "./features/onboarding";
@@ -44,4 +45,5 @@ export const FEATURES: readonly Feature[] = [
     treeCommands,
     onboarding,
     logs,
+    feedback,
 ];
