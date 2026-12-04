@@ -126,6 +126,13 @@ export function sourceNotebookWrapper(
 ): Wrapper {
     // The first line is "# Databricks notebook source": the caller checked.
     const originalCode = source.split(/\r?\n/).slice(1);
+    const metadata: string[] = [];
+    if (originalCode[0] === "# /// script") {
+        const metadataEnd = originalCode.indexOf("# ///", 1);
+        if (metadataEnd !== -1) {
+            metadata.push(...originalCode.splice(0, metadataEnd + 1));
+        }
+    }
     const cells = [preamble.split(/\r?\n/)]
         .concat(
             originalCode
@@ -135,7 +142,8 @@ export function sourceNotebookWrapper(
         )
         .map((cell): Cell => ({ source: cell, type: "code" }));
     const rearranged = rearrangeCells(cells, rearrange);
-    rearranged.at(0)?.source.unshift("# Databricks notebook source");
+    // Keep environment metadata in the preamble, outside executable cells.
+    rearranged.at(0)?.source.unshift("# Databricks notebook source", ...metadata);
     const content = rearranged
         .map((cell) => cell.source.join("\n"))
         .join("\n# COMMAND ----------\n");

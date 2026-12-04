@@ -46,6 +46,63 @@ describe("python files", () => {
 describe("dbnb notebooks", () => {
     const originalFilePath = posix.join(testDirPath, "remoteFile.py");
 
+    describe.each(["\n", "\r\n"])("PEP 723 metadata with %j line endings", (newline) => {
+        it.each([true, false])(
+            "preserves metadata before executable cells (rearrange=%s)",
+            (rearrange) => {
+                const metadata = [
+                    "# /// script",
+                    "# [tool.databricks.environment]",
+                    '# environment_version = "5"',
+                    "# ///",
+                ];
+                const source = [
+                    "# Databricks notebook source",
+                    ...metadata,
+                    "# MAGIC %run ./setup",
+                    "# COMMAND ----------",
+                    "# MAGIC %pip install pandas",
+                    "# COMMAND ----------",
+                    "dbutils.library.restartPython()",
+                    "print('hello')",
+                ].join(newline);
+                const wrapper = sourceNotebookWrapper(
+                    source,
+                    PREAMBLE,
+                    originalFilePath,
+                    target(originalFilePath),
+                    rearrange,
+                );
+                const bootstrap = expectedTemplate(PREAMBLE, originalFilePath)
+                    .split(/\r?\n/)
+                    .join("\n");
+                const pip = "# MAGIC %pip install pandas";
+                const restart = "dbutils.library.restartPython()";
+                const run = "# MAGIC %run ./setup";
+                const cells = rearrange
+                    ? [
+                          [
+                              "import os",
+                              `os.chdir(os.path.dirname('/Workspace${originalFilePath}'))`,
+                              pip,
+                          ].join("\n"),
+                          restart,
+                          bootstrap,
+                          run,
+                          "print('hello')",
+                      ]
+                    : [bootstrap, run, pip, `${restart}\nprint('hello')`];
+                expect(wrapper.content).toBe(
+                    [
+                        "# Databricks notebook source",
+                        ...metadata,
+                        cells.join("\n# COMMAND ----------\n"),
+                    ].join("\n"),
+                );
+            },
+        );
+    });
+
     it("should create wrapper for databricks python notebook", () => {
         const comment = ["# Databricks notebook source"];
         const data = ["print('hello')", "print('world')"];
