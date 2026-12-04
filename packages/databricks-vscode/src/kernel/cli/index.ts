@@ -7,3 +7,4 @@ export * from "./commands/version";
 export * from "./commands/bundle";
 export * from "./commands/environments";
 export * from "./commands/aitools";
+export * from "./commands/feedback";

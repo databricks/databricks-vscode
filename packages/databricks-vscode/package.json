@@ -166,6 +166,11 @@
                 "enablement": "!databricks.context.host.fixedIdentity"
             },
             {
+                "command": "databricks.feedback.send",
+                "title": "Send feedback",
+                "category": "Databricks"
+            },
+            {
                 "command": "databricks.logs.openFolder",
                 "title": "Open full logs",
                 "category": "Databricks"
@@ -1686,6 +1691,10 @@
                 {
                     "command": "databricks.quickstart.open",
                     "when": "view == configurationView && !databricks.context.host.fixedIdentity"
+                },
+                {
+                    "command": "databricks.feedback.send",
+                    "when": "view == configurationView"
                 }
             ],
             "databricks.cluster.filter": [
