@@ -465,7 +465,7 @@ describe("ProjectService", () => {
         const t = tempDir();
         t.write("nested/databricks.yml");
         const search = heldFileSearch();
-        const { service, initialized, searched, touch } = setup([t.dir], {
+        const { service, files, initialized, searched } = setup([t.dir], {
             search: search.search,
         });
         service.start();
@@ -473,14 +473,17 @@ describe("ProjectService", () => {
         search.release();
         await searched();
         t.write("other/databricks.yml");
-        // A bundle file event with no bundle written: a pass for the same folder.
-        await touch(t.path("databricks.yml"));
-        expect(search.held()).toBe(1);
+        // A bundle file event with no bundle written: a pass for the same folder. The pass is
+        // behind two debounce timers, which Windows can wake late, so wait for its new search.
+        files.touch(t.path("databricks.yml"));
+        await vi.waitFor(() => expect(search.held()).toBe(1));
         expect(service.subProjectSearch.value).toBe("done");
         expect(service.subProjects.value.map((p) => p.relative)).toEqual(["nested"]);
         search.release();
-        await new Promise((r) => setTimeout(r, 20));
-        expect(service.subProjects.value.map((p) => p.relative)).toEqual(["nested", "other"]);
+        // The status stays "done" during the new search, so wait for what it finds.
+        await vi.waitFor(() =>
+            expect(service.subProjects.value.map((p) => p.relative)).toEqual(["nested", "other"]),
+        );
     });
 
     it("keeps the sub-projects it found when a later search of the same folder fails", async () => {
