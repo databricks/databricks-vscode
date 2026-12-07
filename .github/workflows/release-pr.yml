@@ -36,8 +36,8 @@ jobs:
 
       - name: Check the branch
         run: |
-          if [[ "$GITHUB_REF_NAME" != main && "$GITHUB_REF_NAME" != release/2.x ]]; then
-            echo "::error::Run this from main or release/2.x, not $GITHUB_REF_NAME."
+          if [[ "$GITHUB_REF_NAME" != release/2.x ]]; then
+            echo "::error::Run this from release/2.x, not $GITHUB_REF_NAME."
             exit 1
           fi
 

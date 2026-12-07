@@ -300,15 +300,15 @@ code will not pass.
 
 ## Pull requests
 
-1. Fork the repository and create a topic branch from `main`.
+1. Fork the repository and create a topic branch from `release/2.x`.
 2. Keep each PR focused on a single change; split unrelated fixes or
    refactors into separate PRs.
 3. Make sure `yarn test` passes and add tests for new behavior.
 4. Fill in the PR template — describe **what** changed and **how** it was
    tested.
-5. Open your pull request. You do **not** need to sign anything up front — a
-   maintainer will request the Contributor License Agreement during review if
-   your change is accepted (see below).
+5. Open your pull request against `release/2.x`. You do **not** need to sign
+   anything up front — a maintainer will request the Contributor License
+   Agreement during review if your change is accepted (see below).
 
 ## Contributor License Agreement
 

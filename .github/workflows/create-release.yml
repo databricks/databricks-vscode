@@ -2,7 +2,7 @@ name: Create Draft Release
 
 on:
   push:
-    branches: ["main", "release/2.x"]
+    branches: ["release/2.x"]
 
   workflow_dispatch:
 
