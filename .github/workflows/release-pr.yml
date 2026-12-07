@@ -1,9 +1,10 @@
 name: Create Release PR
 
-# Run it from the release branch ("Use workflow from: release/3.x"). It sets the
-# version and renames the CHANGELOG's notes to the release's (`yarn
-# release:version`), then opens a pull request into that branch. Merging it
-# makes the draft release (create-release.yml).
+# Run it from the release branch ("Use workflow from: release/3.x", or "main" once
+# the release branch has become main). It sets the version and renames the
+# CHANGELOG's notes to the release's (`yarn release:version`), then opens a pull
+# request into the branch it ran from. Merging it makes the draft release
+# (create-release.yml).
 on:
     workflow_dispatch:
         inputs:
@@ -26,8 +27,8 @@ jobs:
         steps:
             - name: Check the branch
               run: |
-                  if [[ "$BASE" != release/3.* ]]; then
-                      echo "::error::Run this from a release/3.* branch, not $BASE."
+                  if [[ "$BASE" != release/3.* && "$BASE" != main ]]; then
+                      echo "::error::Run this from a release/3.* branch or main, not $BASE."
                       exit 1
                   fi
             # Full history, as in 2.x.

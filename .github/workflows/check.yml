@@ -3,7 +3,7 @@ name: check
 on:
     pull_request:
     push:
-        branches: ["release/3.x"]
+        branches: ["release/3.x", "main"]
 
 # Every job runs on Databricks' protected runners and installs npm packages through JFrog, as
 # 2.x's workflows do: .github/scripts/ exchanges the job's OIDC token for a JFrog one.
