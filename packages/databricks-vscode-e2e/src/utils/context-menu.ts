@@ -46,14 +46,39 @@ export async function waitForShownContextMenu(
     return menu;
 }
 
-/** Right-clicks `target` and returns its context menu, once it shows and loads its items. */
-export async function openContextMenu(target: TreeItem): Promise<ContextMenu> {
-    await closeShownContextMenu();
-    await target.elem.click({ button: 2 });
-    const menu = await waitForShownContextMenu();
-    if (menu === undefined) {
-        throw new Error("Right-clicking the item opened no context menu");
+/** The text of the tree's focused row, or undefined when no row of `target`'s tree has focus. */
+async function focusedRowText(target: TreeItem): Promise<string | undefined> {
+    const focused = (await target.elem.parentElement()).$(".monaco-list-row.focused");
+    return (await focused.isExisting()) ? await focused.getText() : undefined;
+}
+
+/**
+ * Right-clicks `target` and returns its context menu, once it shows and loads its items.
+ *
+ * The right-click can come down on another row: on Linux CI it has opened the
+ * menu of the Jobs group, the row above a job, so "Copy" copied "Jobs". The
+ * menu's actions then take that row. VS Code focuses the row it opens a menu
+ * for, so a menu on any other row is closed and the right-click tried again.
+ */
+export async function openContextMenu(target: TreeItem, attempts = 3): Promise<ContextMenu> {
+    let expected = "";
+    let focused: string | undefined;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+        await closeShownContextMenu();
+        expected = await target.elem.getText();
+        await target.elem.click({ button: 2 });
+        const menu = await waitForShownContextMenu();
+        if (menu === undefined) {
+            throw new Error("Right-clicking the item opened no context menu");
+        }
+        focused = await focusedRowText(target);
+        // With no focused row to compare, the menu is taken as the item's.
+        if (focused === undefined || focused === expected) {
+            // The service scopes a menu to its base element; here, the one that shows.
+            const { locatorMap } = await browser.getWorkbench();
+            return new ContextMenu(locatorMap, browser.$(menu)).wait();
+        }
     }
-    // The service scopes a menu to its base element; here, the one that shows.
-    return new ContextMenu((await browser.getWorkbench()).locatorMap, browser.$(menu)).wait();
+    await closeShownContextMenu();
+    throw new Error(`Right-clicking "${expected}" opened the menu of "${focused}" each time`);
 }
