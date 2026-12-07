@@ -23,16 +23,17 @@ https://docs.databricks.com/en/dev-tools/vscode-ext/troubleshooting.html#send-us
 
 ## Pull requests
 
-1. Fork the repository and create a topic branch from `release/3.x`.
+1. Fork the repository and create a topic branch from the default branch
+   (`main`).
 2. Keep each PR focused on a single change; split unrelated fixes or
    refactors into separate PRs.
 3. Run `yarn fmt`, make sure `yarn check` and `yarn test` pass, and add tests
    for new behavior.
 4. Fill in the PR template — describe **what** changed and **how** it was
    tested.
-5. Open your pull request against `release/3.x`. You do **not** need to sign
-   anything up front — a maintainer will request the Contributor License
-   Agreement during review if your change is accepted (see below).
+5. Open your pull request against the default branch (`main`). You do **not**
+   need to sign anything up front — a maintainer will request the Contributor
+   License Agreement during review if your change is accepted (see below).
 
 ## Contributor License Agreement
 
