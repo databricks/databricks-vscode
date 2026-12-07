@@ -15,6 +15,13 @@ updates:
       ignore:
           # Databricks SDK bumps are made by hand, as on 2.x.
           - dependency-name: "@databricks/*"
+          # The types must not run ahead of engines.vscode (^1.128.0). Bump both together, only
+          # when the floor is raised on purpose. 3.x pins 1.125.0 today.
+          - dependency-name: "@types/vscode"
+            versions: [">=1.129"]
+          # Keep the current major (^24). Bump it on purpose, not through Dependabot.
+          - dependency-name: "@types/node"
+            versions: [">=25"]
     - package-ecosystem: github-actions
       directory: /
       schedule:
