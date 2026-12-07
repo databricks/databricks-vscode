@@ -1,4 +1,4 @@
-# Unreleased
+# Release: v3.3.0
 
 ## packages/databricks-vscode
 
