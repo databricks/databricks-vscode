@@ -2,9 +2,9 @@ name: VSCode Extensions CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, release/2.x]
   pull_request:
-    branches: [main]
+    branches: [main, release/2.x]
 
 jobs:
   package:
