@@ -48,7 +48,7 @@ export async function waitForShownContextMenu(
 
 /** The text of the tree's focused row, or undefined when no row of `target`'s tree has focus. */
 async function focusedRowText(target: TreeItem): Promise<string | undefined> {
-    const focused = (await target.elem.parentElement()).$(".monaco-list-row.focused");
+    const focused = target.elem.parentElement().$(".monaco-list-row.focused");
     return (await focused.isExisting()) ? await focused.getText() : undefined;
 }
 
