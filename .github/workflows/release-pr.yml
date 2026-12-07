@@ -34,6 +34,13 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check the branch
+        run: |
+          if [[ "$GITHUB_REF_NAME" != release/2.x ]]; then
+            echo "::error::Run this from release/2.x, not $GITHUB_REF_NAME."
+            exit 1
+          fi
+
       - run: git fetch --all --tags
 
       - name: Check Extension Version
@@ -98,7 +105,7 @@ jobs:
       - name: Create PR
         if: ${{ inputs.extension_version != '0.0.0'}}
         run: |
-          gh pr create -B main -H ${{ steps.create-branch.outputs.branch_name }} --title "Release: v${{ inputs.extension_version }}" --body-file ${{ steps.create-changelog.outputs.changelog_file }}
+          gh pr create -B "$GITHUB_REF_NAME" -H ${{ steps.create-branch.outputs.branch_name }} --title "Release: v${{ inputs.extension_version }}" --body-file ${{ steps.create-changelog.outputs.changelog_file }}
           rm ${{ steps.create-changelog.outputs.changelog_file }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

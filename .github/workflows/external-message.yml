@@ -2,14 +2,14 @@ name: PR Comment
 
 # WARNING:
 # THIS WORKFLOW ALWAYS RUNS FOR EXTERNAL CONTRIBUTORS WITHOUT ANY APPROVAL.
-# THIS WORKFLOW RUNS FROM MAIN BRANCH, NOT FROM THE PR BRANCH.
+# THIS WORKFLOW RUNS FROM THE PR'S BASE BRANCH, NOT FROM THE PR BRANCH.
 # DO NOT PULL THE PR OR EXECUTE ANY CODE FROM THE PR.
 
 on:
   pull_request_target:
     types: [opened, reopened, synchronize]
     branches:
-      - main
+      - release/2.x
 
 jobs:
   comment-on-pr:

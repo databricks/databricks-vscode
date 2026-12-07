@@ -1,9 +1,9 @@
 # Databricks extension for VSCode
 
-| System                                                                                   | Status                                                                                                                                                                                                                                                                                                                                                                |
-| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Build ([main branch](https://github.com/databricks/databricks-vscode/commits/main))      | [![GitHub CI Status](https://github.com/databricks/databricks-vscode/actions/workflows/push.yml/badge.svg?branch=main)](https://github.com/databricks/databricks-vscode/actions/workflows/push.yml) [![codecov](https://codecov.io/gh/databricks/databricks-vscode/branch/main/graph/badge.svg?token=PUN77X0W3Z)](https://codecov.io/gh/databricks/databricks-vscode) |
-| [Marketplace](https://marketplace.visualstudio.com/items?itemName=databricks.databricks) | [![Marketplace Version](https://img.shields.io/vscode-marketplace/v/databricks.databricks.svg) ![Marketplace Downloads](https://img.shields.io/vscode-marketplace/d/databricks.databricks.svg)](https://marketplace.visualstudio.com/items?itemName=databricks.databricks)                                                                                            |
+| System                                                                                            | Status                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Build ([release/2.x branch](https://github.com/databricks/databricks-vscode/commits/release/2.x)) | [![GitHub CI Status](https://github.com/databricks/databricks-vscode/actions/workflows/push.yml/badge.svg?branch=release/2.x)](https://github.com/databricks/databricks-vscode/actions/workflows/push.yml) [![codecov](https://codecov.io/gh/databricks/databricks-vscode/branch/release/2.x/graph/badge.svg?token=PUN77X0W3Z)](https://codecov.io/gh/databricks/databricks-vscode) |
+| [Marketplace](https://marketplace.visualstudio.com/items?itemName=databricks.databricks)          | [![Marketplace Version](https://img.shields.io/vscode-marketplace/v/databricks.databricks.svg) ![Marketplace Downloads](https://img.shields.io/vscode-marketplace/d/databricks.databricks.svg)](https://marketplace.visualstudio.com/items?itemName=databricks.databricks)                                                                                                          |
 
 ## Introduction
 
@@ -11,9 +11,9 @@ This repository contains the source code for Databricks extensions for VSCode.
 
 Currently, we have the following packages:
 
--   [databricks-vscode](https://github.com/databricks/databricks-vscode/tree/main/packages/databricks-vscode)
+-   [databricks-vscode](https://github.com/databricks/databricks-vscode/tree/release/2.x/packages/databricks-vscode)
     The VSCode extension for Databricks published to the VSCode marketplace.
--   [databricks-vscode-types](https://github.com/databricks/databricks-vscode/tree/main/packages/databricks-vscode-types)
+-   [databricks-vscode-types](https://github.com/databricks/databricks-vscode/tree/release/2.x/packages/databricks-vscode-types)
     Type definition of the public API of the VSCode extension.
 
 ### Getting Started
