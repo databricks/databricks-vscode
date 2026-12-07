@@ -53,12 +53,69 @@ async function focusedRowText(target: TreeItem): Promise<string | undefined> {
 }
 
 /**
+ * Where to right-click `row`, in viewport pixels: a point of the part of the row its list
+ * doesn't clip, which is on the row itself and not on something drawn over it. When no such
+ * point shows, `scrollBy` is how far to scroll the list, from the list's middle (`x`, `y`), to
+ * bring the row to that middle.
+ */
+async function placeToClick(
+    row: WebdriverIO.Element,
+): Promise<{ x: number; y: number; scrollBy?: number }> {
+    return browser.execute((el: HTMLElement) => {
+        const rect = el.getBoundingClientRect();
+        const list = (el.closest(".monaco-list") ?? el.parentElement ?? el).getBoundingClientRect();
+        const top = Math.max(rect.top, list.top);
+        const bottom = Math.min(rect.bottom, list.bottom);
+        const x = Math.round(rect.left + rect.width / 2);
+        const y = Math.round((top + bottom) / 2);
+        const hit = bottom - top >= rect.height / 2 ? document.elementFromPoint(x, y) : null;
+        if (hit !== null && el.contains(hit)) {
+            return { x, y };
+        }
+        return {
+            x: Math.round((list.left + list.right) / 2),
+            y: Math.round((list.top + list.bottom) / 2),
+            scrollBy: Math.round((rect.top + rect.bottom) / 2 - (list.top + list.bottom) / 2),
+        };
+    }, row);
+}
+
+/**
+ * Right-clicks a point of `row` that shows. WebDriver aims at the middle of the row's box
+ * in the window, which the list may clip: `findUCItem` pages through the tree and can
+ * return a row at its edge, half hidden. That click comes down on whatever is at that
+ * point, or, outside the window, after a native scroll Monaco's list doesn't follow.
+ */
+async function rightClick(row: WebdriverIO.Element): Promise<void> {
+    let place = await placeToClick(row);
+    if (place.scrollBy !== undefined) {
+        await browser
+            .action("wheel")
+            .scroll({ x: place.x, y: place.y, deltaY: place.scrollBy })
+            .perform();
+        await browser.pause(300);
+        place = await placeToClick(row);
+    }
+    if (place.scrollBy !== undefined) {
+        await row.click({ button: 2 });
+        return;
+    }
+    await browser
+        .action("pointer", { parameters: { pointerType: "mouse" } })
+        .move({ origin: "viewport", x: place.x, y: place.y })
+        .down({ button: 2 })
+        .up({ button: 2 })
+        .perform();
+}
+
+/**
  * Right-clicks `target` and returns its context menu, once it shows and loads its items.
  *
  * The right-click can come down on another row: on Linux CI it has opened the
- * menu of the Jobs group, the row above a job, so "Copy" copied "Jobs". The
- * menu's actions then take that row. VS Code focuses the row it opens a menu
- * for, so a menu on any other row is closed and the right-click tried again.
+ * menu of the Jobs group, the row above a job, so "Copy" copied "Jobs", and the
+ * menu of the last catalog for `system`. The menu's actions then take that row.
+ * VS Code focuses the row it opens a menu for, so a menu on any other row is
+ * closed and the right-click tried again.
  */
 export async function openContextMenu(target: TreeItem, attempts = 3): Promise<ContextMenu> {
     let expected = "";
@@ -66,7 +123,7 @@ export async function openContextMenu(target: TreeItem, attempts = 3): Promise<C
     for (let attempt = 1; attempt <= attempts; attempt++) {
         await closeShownContextMenu();
         expected = await target.elem.getText();
-        await target.elem.click({ button: 2 });
+        await rightClick(await target.elem.getElement());
         const menu = await waitForShownContextMenu();
         if (menu === undefined) {
             throw new Error("Right-clicking the item opened no context menu");
