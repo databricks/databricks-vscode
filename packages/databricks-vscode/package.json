@@ -16,7 +16,7 @@
         "ml",
         "spark"
     ],
-    "homepage": "https://github.com/databricks/databricks-vscode/blob/release/3.x/packages/databricks-vscode/README.md",
+    "homepage": "https://github.com/databricks/databricks-vscode/blob/main/packages/databricks-vscode/README.md",
     "bugs": {
         "url": "https://github.com/databricks/databricks-vscode/issues"
     },

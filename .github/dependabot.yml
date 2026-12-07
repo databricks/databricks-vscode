@@ -1,0 +1,24 @@
+version: 2
+updates:
+    # Yarn workspaces: the root package.json lists packages/*, and one yarn.lock at the root
+    # covers them all.
+    - package-ecosystem: "npm"
+      directory: "/"
+      schedule:
+          interval: "daily"
+      # The Databricks npm mirror serves a new release only ~7 days after it is published; opening a
+      # PR sooner fails CI with a JFrog 403 on the missing tarball. Wait out that window plus a
+      # buffer, as the github-actions block below does, so Dependabot only proposes versions the
+      # mirror has.
+      cooldown:
+          default-days: 10
+      ignore:
+          # Databricks SDK bumps are made by hand, as on 2.x.
+          - dependency-name: "@databricks/*"
+    - package-ecosystem: github-actions
+      directory: /
+      schedule:
+          interval: monthly
+      # ~7d mirror window plus buffer, matching the npm block above.
+      cooldown:
+          default-days: 10

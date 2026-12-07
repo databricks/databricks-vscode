@@ -7,7 +7,7 @@ name: Create Draft Release
 # message, so it works however the pull request was merged.
 on:
     push:
-        branches: ["release/3.*"]
+        branches: ["release/3.*", "main"]
     workflow_dispatch:
 
 concurrency:

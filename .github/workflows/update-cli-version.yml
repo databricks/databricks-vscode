@@ -1,0 +1,49 @@
+name: update-cli-version
+
+# Opens a pull request that pins the bundled Databricks CLI to the given version. Run it from the
+# branch the pull request should target ("Use workflow from: release/3.x", or main after the swap).
+on:
+    workflow_dispatch:
+        inputs:
+            version:
+                description: "Databricks CLI version, x.y.z"
+                required: true
+                type: string
+
+jobs:
+    update-cli-version:
+        runs-on:
+            group: databricks-protected-runner-group
+            labels: linux-ubuntu-latest
+
+        permissions:
+            contents: read
+
+        env:
+            VERSION: ${{ inputs.version }}
+
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+
+            - name: Install JQ
+              run: sudo apt-get install -y jq
+
+            - name: Update CLI version
+              run: |
+                  jq --indent 4 --arg version "$VERSION" '.cli.version = $version' packages/databricks-vscode/package.json > tmp.json
+                  mv tmp.json packages/databricks-vscode/package.json
+
+            - name: Create a pull request
+              uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+              with:
+                  token: ${{ secrets.DECO_GITHUB_TOKEN }}
+                  # The branch this workflow ran on, so the pull request targets it.
+                  base: ${{ github.ref_name }}
+                  commit-message: Update Databricks CLI to v${{ inputs.version }}
+                  body: Update Databricks CLI to v${{ inputs.version }}
+                  committer: GitHub <noreply@github.com>
+                  branch: update-cli-v${{ inputs.version }}
+                  title: "Update Databricks CLI to v${{ inputs.version }}"
+                  draft: false
