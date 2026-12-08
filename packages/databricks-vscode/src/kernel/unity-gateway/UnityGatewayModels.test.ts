@@ -91,14 +91,81 @@ describe("UnityGatewayModels", () => {
         expect(state).toEqual({
             status: "ready",
             value: [
-                { id: "system.ai.claude-sonnet", name: "claude-sonnet", family: "claude-sonnet" },
-                { id: "system.ai.gpt-5", name: "gpt-5", family: "gpt-5" },
+                { id: "system.ai.claude-sonnet", name: "Claude Sonnet", family: "claude-sonnet" },
+                { id: "system.ai.gpt-5", name: "GPT 5", family: "gpt-5" },
             ],
         });
         const [listing] = s.listings();
         const url = new URL(listing.url);
         expect(url.origin).toBe(B);
         expect(url.searchParams.get("parent")).toBe("schemas/system.ai");
+    });
+
+    it("leaves out the models that reject agent mode's tool schemas", async () => {
+        const s = setup(() => ({
+            body: {
+                model_services: responses(
+                    "system.ai.gemini-4-carbon",
+                    "system.ai.gemma-3-12b",
+                    "system.ai.llama-4-maverick",
+                    "system.ai.qwen3-next-80b-a3b-instruct",
+                    "system.ai.qwen35-122b-a10b",
+                    "system.ai.claude-sonnet-5-5",
+                ),
+            },
+        }));
+        await s.gateway.signIn("ug");
+
+        expect((await s.models.list()).map(({ id }) => id)).toEqual([
+            "system.ai.claude-sonnet-5-5",
+            "system.ai.qwen35-122b-a10b",
+        ]);
+    });
+
+    it("names each model for the picker from its service name, with acronyms in capitals", async () => {
+        const s = setup(() => ({
+            body: {
+                model_services: responses(
+                    "system.ai.claude-sonnet-5-5",
+                    "system.ai.3-foo",
+                    "system.ai.dbrx-instruct",
+                    "system.ai.gpt-5.1-codex",
+                    "system.ai.glm-4-7",
+                    "system.ai.llama-4-scout",
+                    "system.ai.model-2026-01-15",
+                ),
+            },
+        }));
+        await s.gateway.signIn("ug");
+
+        expect((await s.models.list()).map(({ id, name }) => [id, name])).toEqual([
+            ["system.ai.3-foo", "3 Foo"],
+            ["system.ai.claude-sonnet-5-5", "Claude Sonnet 5.5"],
+            ["system.ai.dbrx-instruct", "DBRX Instruct"],
+            ["system.ai.glm-4-7", "GLM 4.7"],
+            ["system.ai.gpt-5.1-codex", "GPT 5.1 Codex"],
+            ["system.ai.llama-4-scout", "Llama 4 Scout"],
+            ["system.ai.model-2026-01-15", "Model 2026.01.15"],
+        ]);
+    });
+
+    it("shows the ids of models whose names would be the same", async () => {
+        const s = setup(() => ({
+            body: {
+                model_services: responses(
+                    "system.ai.gpt-5-1",
+                    "system.ai.gpt-5.1",
+                    "system.ai.gpt-6",
+                ),
+            },
+        }));
+        await s.gateway.signIn("ug");
+
+        expect((await s.models.list()).map((m) => m.name)).toEqual([
+            "GPT 6",
+            "system.ai.gpt-5-1",
+            "system.ai.gpt-5.1",
+        ]);
     });
 
     it("adds the token limits the gateway reports to the models it reports them for", async () => {
@@ -108,7 +175,7 @@ describe("UnityGatewayModels", () => {
                     model_services: responses(
                         "model-services/system.ai.claude-opus-5-5",
                         "model-services/system.ai.model-a",
-                        "model-services/system.ai.gemini-3-pro",
+                        "model-services/system.ai.gpt-5-5",
                     ),
                 },
             }),
@@ -139,14 +206,14 @@ describe("UnityGatewayModels", () => {
         expect(await s.models.list()).toStrictEqual([
             {
                 id: "system.ai.claude-opus-5-5",
-                name: "claude-opus-5-5",
+                name: "Claude Opus 5.5",
                 family: "claude-opus-5-5",
                 limits: { input: 1_000_000, output: 128_000 },
             },
-            { id: "system.ai.gemini-3-pro", name: "gemini-3-pro", family: "gemini-3-pro" },
+            { id: "system.ai.gpt-5-5", name: "GPT 5.5", family: "gpt-5-5" },
             {
                 id: "system.ai.model-a",
-                name: "model-a",
+                name: "Model A",
                 family: "model-a",
                 limits: { input: 922_000, output: 128_000 },
             },
@@ -169,7 +236,7 @@ describe("UnityGatewayModels", () => {
             await s.gateway.signIn("ug");
 
             expect(await s.models.list()).toStrictEqual([
-                { id: "system.ai.a", name: "a", family: "a" },
+                { id: "system.ai.a", name: "A", family: "a" },
             ]);
             expect(s.warnings()).toMatchObject([
                 { message: "Can't list Unity Gateway's model token limits" },
@@ -186,7 +253,7 @@ describe("UnityGatewayModels", () => {
         const models = new UnityGatewayModels(s.gateway.state, log, undefined, 20);
         await s.gateway.signIn("ug");
 
-        expect(await models.list()).toStrictEqual([{ id: "system.ai.a", name: "a", family: "a" }]);
+        expect(await models.list()).toStrictEqual([{ id: "system.ai.a", name: "A", family: "a" }]);
         expect(log.entries.map((e) => [e.level, e.message])).toEqual([
             ["warn", "Unity Gateway didn't list its model token limits within 0.02 seconds"],
         ]);
@@ -218,8 +285,8 @@ describe("UnityGatewayModels", () => {
         await s.gateway.signIn("ug");
 
         expect(await s.models.list()).toEqual([
-            { id: "system.ai.a", name: "a", family: "a" },
-            { id: "system.ai.b", name: "b", family: "b" },
+            { id: "system.ai.a", name: "A", family: "a" },
+            { id: "system.ai.b", name: "B", family: "b" },
         ]);
         expect(s.listings()).toHaveLength(2);
     });
@@ -233,13 +300,13 @@ describe("UnityGatewayModels", () => {
             },
         }));
         await s.gateway.signIn("ug");
-        expect((await s.models.list()).map((m) => m.name)).toEqual(["on-b"]);
+        expect((await s.models.list()).map((m) => m.name)).toEqual(["On B"]);
         await s.models.list();
         expect(s.listings()).toHaveLength(1);
 
         await s.gateway.signIn("DEFAULT");
 
-        expect((await s.models.list()).map((m) => m.name)).toEqual(["on-a"]);
+        expect((await s.models.list()).map((m) => m.name)).toEqual(["On A"]);
         expect(s.listings()).toHaveLength(2);
     });
 
@@ -277,7 +344,7 @@ describe("UnityGatewayModels", () => {
 
         fail = false;
 
-        expect((await s.models.list()).map((m) => m.name)).toEqual(["a"]);
+        expect((await s.models.list()).map((m) => m.name)).toEqual(["A"]);
         expect(s.listings()).toHaveLength(3);
     });
 
@@ -334,7 +401,7 @@ describe("UnityGatewayModels", () => {
 
         const models = new UnityGatewayModels(s.gateway.state, fakeLog());
 
-        expect((await models.list()).map((m) => m.name)).toEqual(["a"]);
+        expect((await models.list()).map((m) => m.name)).toEqual(["A"]);
         expect(s.listings()).toHaveLength(2);
         models.dispose();
     });

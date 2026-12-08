@@ -3,12 +3,11 @@ name: Create Draft Release
 # A merged release pull request (release-pr.yml) leaves `# Release: v<version>`
 # at the top of the CHANGELOG. On a push to a release branch with such a
 # CHANGELOG and no release for that version yet, this packages the VSIXs and
-# drafts the GitHub release, marked as a pre-release while 3.x is in
-# pre-release. It reads the files, not the merge commit's message, so it works
-# however the pull request was merged.
+# drafts the GitHub release. It reads the files, not the merge commit's
+# message, so it works however the pull request was merged.
 on:
     push:
-        branches: ["release/3.*"]
+        branches: ["release/3.*", "main"]
     workflow_dispatch:
 
 concurrency:
@@ -86,8 +85,10 @@ jobs:
                           echo "::error::$f isn't databricks.databricks $VERSION for $target."
                           exit 1
                       fi
-                      if ! grep -qF 'Id="Microsoft.VisualStudio.Code.PreRelease" Value="true"' <<< "$manifest"; then
-                          echo "::error::$f isn't packaged as a pre-release."
+                      # The publish workflow sends a VSIX marked pre-release to the Marketplace's
+                      # pre-release channel only, and refuses it for a release that isn't one.
+                      if grep -qF 'Id="Microsoft.VisualStudio.Code.PreRelease" Value="true"' <<< "$manifest"; then
+                          echo "::error::$f is packaged as a pre-release."
                           exit 1
                       fi
                   done
@@ -104,5 +105,5 @@ jobs:
                   notes=$(mktemp)
                   awk -v heading="# Release: v$VERSION" 'found && /^# /{exit} found{print} $0 == heading{found=1}' \
                       packages/databricks-vscode/CHANGELOG.md > "$notes"
-                  gh release create "release-v$VERSION" vsix/*.vsix --draft --prerelease --target "$GITHUB_SHA" \
+                  gh release create "release-v$VERSION" vsix/*.vsix --draft --target "$GITHUB_SHA" \
                       --title "Release: v$VERSION" --notes-file "$notes"

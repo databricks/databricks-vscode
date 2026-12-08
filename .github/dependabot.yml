@@ -1,0 +1,31 @@
+version: 2
+updates:
+    # Yarn workspaces: the root package.json lists packages/*, and one yarn.lock at the root
+    # covers them all.
+    - package-ecosystem: "npm"
+      directory: "/"
+      schedule:
+          interval: "daily"
+      # The Databricks npm mirror serves a new release only ~7 days after it is published; opening a
+      # PR sooner fails CI with a JFrog 403 on the missing tarball. Wait out that window plus a
+      # buffer, as the github-actions block below does, so Dependabot only proposes versions the
+      # mirror has.
+      cooldown:
+          default-days: 10
+      ignore:
+          # Databricks SDK bumps are made by hand, as on 2.x.
+          - dependency-name: "@databricks/*"
+          # The types must not run ahead of engines.vscode (^1.128.0). Bump both together, only
+          # when the floor is raised on purpose. 3.x pins 1.125.0 today.
+          - dependency-name: "@types/vscode"
+            versions: [">=1.129"]
+          # Keep the current major (^24). Bump it on purpose, not through Dependabot.
+          - dependency-name: "@types/node"
+            versions: [">=25"]
+    - package-ecosystem: github-actions
+      directory: /
+      schedule:
+          interval: monthly
+      # ~7d mirror window plus buffer, matching the npm block above.
+      cooldown:
+          default-days: 10

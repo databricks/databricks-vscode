@@ -90,11 +90,19 @@ export class Cli {
     async exec(
         args: readonly string[],
         ctx: CliCallContext,
-        options: { input?: string } = {},
+        options: {
+            input?: string;
+            /**
+             * What the log shows in place of `args`, for an argument that holds
+             * the user's own text, such as `feedback`'s message: every level is
+             * written to the log file, which users attach to bug reports.
+             */
+            logArgs?: readonly string[];
+        } = {},
     ): Promise<RunResult> {
         const command = this.path();
         // Never log stdin: `configure` reads a token from it.
-        this.log.debug(`Running databricks ${args.join(" ")}`);
+        this.log.debug(`Running databricks ${(options.logArgs ?? args).join(" ")}`);
         let result: RunResult;
         try {
             result = await this.runner.run(command, [...args], {

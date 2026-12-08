@@ -28,6 +28,7 @@
         { "id": "databricks.environment.rerunPythonEnv" },
         { "id": "databricks.ssh.startTunnel" },
         { "id": "databricks.quickstart.open" },
+        { "id": "databricks.feedback.send" },
         { "id": "databricks.connection.openDatabricksConfigFile" },
         { "id": "databricks.connection.detachCluster" },
         { "id": "databricks.unityGateway.signOut" },
@@ -42,6 +43,7 @@
         { "title": "Databricks: Run current file with Databricks Connect" },
         { "title": "Databricks: Reinstall Databricks Connect" },
         { "title": "Databricks: Show AI tools install prompt again" },
+        { "title": "Databricks: Send feedback" },
         { "title": "Databricks: Use manual Python environment setup" },
         { "title": "Databricks: Debug current file with Databricks Connect" },
         { "title": "Databricks: Configure autocomplete for Databricks globals" }

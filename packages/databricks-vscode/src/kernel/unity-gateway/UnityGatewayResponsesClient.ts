@@ -18,13 +18,20 @@ export interface ResponsesRequest {
     input: ResponsesInputItem[];
     tools?: ResponsesFunctionTool[];
     tool_choice?: "auto" | "required";
+    max_output_tokens?: number;
     stream: true;
 }
 
 export type ResponsesInputItem =
     | { role: "user" | "assistant" | "system"; content: string }
+    | { role: "user"; content: ResponsesInputContent[] }
     | { type: "function_call"; call_id: string; name: string; arguments: string }
     | { type: "function_call_output"; call_id: string; output: string };
+
+/** A user message's parts, when it carries images; an image is a data URL. */
+export type ResponsesInputContent =
+    | { type: "input_text"; text: string }
+    | { type: "input_image"; image_url: string; detail: "auto" };
 
 export interface ResponsesFunctionTool {
     type: "function";

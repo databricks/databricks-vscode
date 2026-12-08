@@ -17,7 +17,7 @@ export const UNITY_GATEWAY_VENDOR = "databricks";
 export interface UnityGatewayModel {
     /** The model service, for example `system.ai.claude-sonnet`. */
     readonly id: string;
-    /** The id without the `system.ai.` prefix. */
+    /** A readable name for the model picker, `Claude Sonnet` for `system.ai.claude-sonnet`. */
     readonly name: string;
     readonly family: string;
     /** The context window and output limit the gateway reports; most models have none. */
@@ -34,7 +34,8 @@ const LIMITS_TIMEOUT_MS = 10_000;
 /**
  * The models of the Unity Gateway sign-in's workspace: the `system.ai` model
  * services that name the unified Responses route, the only API chat speaks,
- * with the token limits the gateway reports for some of them.
+ * except those that fail agent mode, with the token limits the gateway
+ * reports for some of them.
  * Listed when the sign-in connects, once per connection; a failed listing is
  * tried again on the next `list()`. Idle while signed out.
  */
@@ -165,8 +166,55 @@ async function listModels(
             models.push(model);
         }
     }
-    models.sort((a, b) => a.name.localeCompare(b.name));
-    return models;
+    return withUniqueNames(models).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Two models the picker can't tell apart are worse than ids it can.
+function withUniqueNames(models: readonly UnityGatewayModel[]): UnityGatewayModel[] {
+    const counts = new Map<string, number>();
+    for (const { name } of models) {
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return models.map((model) =>
+        (counts.get(model.name) ?? 0) > 1 ? { ...model, name: model.id } : model,
+    );
+}
+
+// A word with no vowel is read letter by letter, so title case would misspell
+// it (`Gpt`); this holds for any acronym, without a list of known ones.
+const ACRONYM = /^(?=.*[a-z])[^aeiouy]+$/;
+
+/**
+ * The picker name for a model service: without its namespace, the words
+ * title-cased (acronyms in capitals), and a run of numeric segments joined
+ * into a dotted version, so `system.ai.claude-sonnet-5-5` is `Claude Sonnet 5.5`.
+ */
+function modelDisplayName(id: string): string {
+    // Only the namespace is dropped: a dot after it is part of a version (`gpt-5.1`).
+    const stem = id.replace(/^system\.ai\./, "");
+    const words: string[] = [];
+    let version: string[] = [];
+    for (const segment of stem.split("-")) {
+        if (/^\d+$/.test(segment)) {
+            version.push(segment);
+            continue;
+        }
+        if (version.length > 0) {
+            words.push(version.join("."));
+            version = [];
+        }
+        if (segment !== "") {
+            words.push(
+                ACRONYM.test(segment)
+                    ? segment.toUpperCase()
+                    : segment.charAt(0).toUpperCase() + segment.slice(1),
+            );
+        }
+    }
+    if (version.length > 0) {
+        words.push(version.join("."));
+    }
+    return words.length > 0 ? words.join(" ") : stem;
 }
 
 function withLimits(
@@ -179,11 +227,20 @@ function withLimits(
     });
 }
 
+// These reject JSON Schema keywords that VS Code's own tools or common MCP
+// tools send (minItems, pattern, exclusiveMinimum), so agent mode fails with
+// a 400. Hidden until the gateway accepts the keywords for them.
+const AGENT_MODE_FAILS = /^(gemini-|gemma-|llama-4-maverick|qwen3-next-)/;
+
 function toModel(service: ModelService): UnityGatewayModel | undefined {
     // A few models the unified route serves don't name it. They're left out until the listing does.
     const id = service.name?.replace(/^model-services\//, "");
     if (!service.supportedApiTypes?.includes("mlflow/v1/responses") || !id) {
         return undefined;
     }
-    return { id, name: id.replace(/^system\.ai\./, ""), family: id.split(".").at(-1) ?? id };
+    const family = id.split(".").at(-1) ?? id;
+    if (AGENT_MODE_FAILS.test(family)) {
+        return undefined;
+    }
+    return { id, name: modelDisplayName(id), family };
 }

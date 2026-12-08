@@ -6,6 +6,7 @@ import type {
     LanguageModelChatInformation,
     LanguageModelChatProvider,
     LanguageModelChatRequestMessage,
+    LanguageModelChatTool,
     LanguageModelResponsePart,
     PrepareLanguageModelChatModelOptions,
     Progress,
@@ -14,6 +15,7 @@ import type {
 import type { Connection } from "../../kernel/connection/ConnectionService";
 import { connectRemedy } from "../../kernel/connection/openConnection";
 import type { TelemetryRecorder } from "../../kernel/telemetry/Telemetry";
+import type { ModelTokenLimits } from "../../kernel/unity-gateway/UnityGatewayModelLimitsClient";
 import {
     UNITY_GATEWAY_VENDOR,
     type UnityGatewayModel,
@@ -29,6 +31,7 @@ import { startChatReport } from "./chatReport";
 import {
     gatewayMessage,
     httpStatus,
+    isImage,
     isRecord,
     partText,
     responseBody,
@@ -47,6 +50,13 @@ const MAX_LOGGED_BODY_LENGTH = 4_096;
 // For the models Unity Gateway reports no limits for.
 const MAX_INPUT_TOKENS = 128_000;
 const MAX_OUTPUT_TOKENS = 4_096;
+// What an image costs varies by model and size; a flat guess keeps images in the prompt budget.
+const IMAGE_TOKENS = 1_000;
+// What Unity Gateway lets Claude write when the request sets no cap.
+const GATEWAY_DEFAULT_OUTPUT_TOKENS = 8_192;
+// No API says which models read images. Claude and numbered GPT models do; some others, such
+// as gpt-oss, don't, and an image in the history would fail every later turn.
+const TAKES_IMAGES = /^(claude-|gpt-\d)/;
 
 /**
  * Offers Unity Gateway models in VS Code Chat, ported from the old
@@ -128,13 +138,23 @@ export class UnityGatewayChatProvider implements LanguageModelChatProvider, Disp
                 "Sign in to Unity Gateway in the Databricks extension to use Databricks models.",
             );
         }
+        // Not `model.maxOutputTokens`: for a model without a listed limit, that's a guess that would cut it short.
+        const listed = this.gateway.models.value;
+        const limits =
+            listed.status === "ready"
+                ? listed.value.find((m) => m.id === model.id)?.limits
+                : undefined;
+        const maxOutputTokens = limits && outputCap(limits, messages, options.tools);
         const controller = new AbortController();
         let cancellation: Disposable | undefined;
         try {
             cancellation = token.onCancellationRequested(() => controller.abort());
             const events = connection.api
                 .get(UnityGatewayResponsesClient)
-                .createResponse(toResponsesRequest(model, messages, options), controller.signal);
+                .createResponse(
+                    toResponsesRequest(model, messages, options, maxOutputTokens),
+                    controller.signal,
+                );
             for await (const part of toResponseParts(events, () => chat.streamStarted())) {
                 chat.partShown();
                 progress.report(part);
@@ -183,8 +203,12 @@ export class UnityGatewayChatProvider implements LanguageModelChatProvider, Disp
         _model: LanguageModelChatInformation,
         text: string | LanguageModelChatRequestMessage,
     ): Promise<number> {
-        const content = typeof text === "string" ? text : text.content.map(partText).join("");
-        return Math.ceil(content.length / 4);
+        if (typeof text === "string") {
+            return Math.ceil(text.length / 4);
+        }
+        const content = text.content.map(partText).join("");
+        const images = text.content.filter(isImage).length;
+        return Math.ceil(content.length / 4) + images * IMAGE_TOKENS;
     }
 
     dispose() {
@@ -192,6 +216,33 @@ export class UnityGatewayChatProvider implements LanguageModelChatProvider, Disp
         this.subscription.dispose();
         this.changed.dispose();
     }
+}
+
+/**
+ * The model's listed output limit, less what the window needs for the prompt: some models refuse
+ * a prompt and cap that don't fit in it together. Code takes more tokens than four characters
+ * each, so the prompt counts at three, about what code takes on Claude's older tokenizer. No cap
+ * when that leaves no more than the gateway's default, which a smaller cap would only cut short.
+ */
+function outputCap(
+    limits: ModelTokenLimits,
+    messages: readonly LanguageModelChatRequestMessage[],
+    tools: readonly LanguageModelChatTool[] = [],
+): number | undefined {
+    let chars = 0;
+    let images = 0;
+    for (const message of messages) {
+        for (const part of message.content) {
+            chars += partText(part).length;
+            images += isImage(part) ? 1 : 0;
+        }
+    }
+    for (const tool of tools) {
+        chars += JSON.stringify(tool).length;
+    }
+    const room = limits.input - Math.ceil(chars / 3) - images * IMAGE_TOKENS;
+    const cap = Math.min(limits.output, room);
+    return cap > GATEWAY_DEFAULT_OUTPUT_TOKENS ? cap : undefined;
 }
 
 function toInformation(model: UnityGatewayModel): LanguageModelChatInformation {
@@ -205,7 +256,7 @@ function toInformation(model: UnityGatewayModel): LanguageModelChatInformation {
         // Copilot can fill the whole input budget, and the window holds the reply too.
         maxInputTokens: limits ? limits.input - limits.output : MAX_INPUT_TOKENS,
         maxOutputTokens: limits?.output ?? MAX_OUTPUT_TOKENS,
-        capabilities: { toolCalling: true, imageInput: false },
+        capabilities: { toolCalling: true, imageInput: TAKES_IMAGES.test(model.family) },
     };
 }
 

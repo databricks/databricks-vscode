@@ -537,7 +537,15 @@ async function handle(req, res) {
         return notFound(res, "Monitor");
     }
     if (p === "/telemetry-ext") {
-        return json(res, 200, {});
+        // The CLI's `feedback` fails unless every log it sent is counted as accepted.
+        const logs = data().protoLogs ?? [];
+        for (const raw of logs) {
+            const entry = JSON.parse(raw).entry?.fast_feedback_log;
+            if (entry) {
+                fs.appendFileSync(nodePath.join(DIR, "feedback.log"), JSON.stringify(entry) + "\n");
+            }
+        }
+        return json(res, 200, { errors: [], numProtoSuccess: logs.length });
     }
     // Workspace file system.
     if (p === "/api/2.0/workspace/get-status") {

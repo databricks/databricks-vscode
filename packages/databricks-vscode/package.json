@@ -1,7 +1,7 @@
 {
     "name": "databricks",
     "displayName": "Databricks",
-    "version": "3.1.0",
+    "version": "3.2.0",
     "description": "IDE support for Databricks",
     "categories": [
         "Data Science",
@@ -16,7 +16,7 @@
         "ml",
         "spark"
     ],
-    "homepage": "https://github.com/databricks/databricks-vscode/blob/release/3.x/packages/databricks-vscode/README.md",
+    "homepage": "https://github.com/databricks/databricks-vscode/blob/main/packages/databricks-vscode/README.md",
     "bugs": {
         "url": "https://github.com/databricks/databricks-vscode/issues"
     },
@@ -46,7 +46,7 @@
         "test:integ:extension": "node --use-system-ca ../../scripts/integration/e2e.mjs",
         "test:integ:sdk": "node --use-system-ca ../../scripts/integration/sdk.mjs",
         "ts-node": "node",
-        "package": "node --use-system-ca scripts/packageVsix.mjs --pre-release"
+        "package": "node --use-system-ca scripts/packageVsix.mjs"
     },
     "dependencies": {
         "@databricks/sdk-accessmanagement": "0.51.3",
@@ -164,6 +164,11 @@
                 "title": "Show Quickstart",
                 "category": "Databricks",
                 "enablement": "!databricks.context.host.fixedIdentity"
+            },
+            {
+                "command": "databricks.feedback.send",
+                "title": "Send feedback",
+                "category": "Databricks"
             },
             {
                 "command": "databricks.logs.openFolder",
@@ -1686,6 +1691,10 @@
                 {
                     "command": "databricks.quickstart.open",
                     "when": "view == configurationView && !databricks.context.host.fixedIdentity"
+                },
+                {
+                    "command": "databricks.feedback.send",
+                    "when": "view == configurationView"
                 }
             ],
             "databricks.cluster.filter": [

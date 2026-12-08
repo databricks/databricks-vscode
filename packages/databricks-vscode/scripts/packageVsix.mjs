@@ -8,7 +8,7 @@
 // `--name` and `--version` replace the packaged manifest's, for a build that
 // takes another extension's place (scripts/sessionVsix.mjs). `--pre-release`
 // marks the VSIX for the Marketplace's pre-release channel; the `package`
-// script passes it while 3.x is in pre-release, so every release build has it.
+// script doesn't pass it, so release builds are stable.
 //
 // There is no bundler (ARCHITECTURE.md), so `dist/` loads its dependencies
 // from `node_modules` at runtime, and Yarn hoists them to the repo root,
