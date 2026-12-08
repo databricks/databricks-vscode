@@ -184,17 +184,25 @@ await test("hasDraftNotes", async (t) => {
 });
 
 await test("mergedTitles", async (t) => {
-    // A repo of its own, without the user's or the system's git config (signing, hooks).
+    // A repo of its own, without the user's or the system's git config (signing, hooks). An empty file: with
+    // os.devNull (`\\.\nul` there), `git init` failed on Windows.
+    const emptyConfig = path.join(
+        fs.mkdtempSync(path.join(os.tmpdir(), "release-version-git-")),
+        "gitconfig",
+    );
+    fs.writeFileSync(emptyConfig, "");
     const env = {
         ...process.env,
-        GIT_CONFIG_GLOBAL: os.devNull,
+        GIT_CONFIG_GLOBAL: emptyConfig,
         GIT_CONFIG_NOSYSTEM: "1",
         GIT_AUTHOR_NAME: "test",
         GIT_AUTHOR_EMAIL: "test@example.com",
         GIT_COMMITTER_NAME: "test",
         GIT_COMMITTER_EMAIL: "test@example.com",
     };
-    const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, env, stdio: "ignore" });
+    // stderr is kept, so a failure shows git's reason.
+    const git = (dir, ...args) =>
+        execFileSync("git", args, { cwd: dir, env, stdio: ["ignore", "ignore", "pipe"] });
     function history({ version = "3.1.0", tag = "release-v3.1.0" } = {}) {
         const dir = repo({ version });
         git(dir, "init", "-q", "-b", "main");
