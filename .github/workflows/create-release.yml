@@ -37,6 +37,14 @@ jobs:
                       echo "The CHANGELOG doesn't start with the notes of $version: no release."
                       exit 0
                   fi
+                  # A release pull request without notes gets a draft (scripts/releaseVersion.mjs): never release it.
+                  node --input-type=module -e '
+                      import fs from "node:fs";
+                      import { CHANGELOG, hasDraftNotes } from "./scripts/releaseVersion.mjs";
+                      if (hasDraftNotes(fs.readFileSync(CHANGELOG, "utf8"))) {
+                          console.log(`::error::The notes of ${process.argv[1]} in ${CHANGELOG} are still the draft: rewrite them in a pull request, and that push drafts the release.`);
+                          process.exit(1);
+                      }' "$version"
                   # Assigned first, so a failed listing fails the job: GitHub allows two drafts with one tag.
                   tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
                   if grep -qxF "release-v$version" <<< "$tags"; then
