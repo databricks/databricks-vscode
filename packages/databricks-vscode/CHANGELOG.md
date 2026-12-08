@@ -2,19 +2,9 @@
 
 ## packages/databricks-vscode
 
-Draft from the titles of the pull requests merged since the last release: rewrite it before merging.
+### New
 
-- Hide Unity Gateway models that reject agent mode's tool schemas (#2379)
-- Treat a bundle target with no mode as development (preserving 2.x behaviour) (#2378)
-- Cap Unity Gateway replies at the model's listed output limit (#2375)
-- Add a Send feedback command (#2382)
-- e2e: retry a right-click that opens another row's context menu (#2385)
-- e2e: don't await parentElement() in the context menu helper (#2386)
-- e2e: right-click a point of the row that shows (#2387)
-- Make the release branch's workflows work once it is main (#2388)
-- Add SECURITY.md, CONTRIBUTING.md and a root README, as 2.x has them (#2344)
-- Let a release pull request draft its own notes (#2399)
-- Rehearsal: no Unreleased notes, so the release pull request drafts them
+- Rehearsal notes, written on the release pull request.
 
 # Release: v3.2.0
 
