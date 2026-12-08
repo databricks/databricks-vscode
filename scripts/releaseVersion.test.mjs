@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { DRAFT_MARKER, hasDraftNotes, releaseVersion } from "./releaseVersion.mjs";
+import { DRAFT_MARKER, hasDraftNotes, mergedTitles, releaseVersion } from "./releaseVersion.mjs";
 
 const EXTENSION = "packages/databricks-vscode/package.json";
 const TYPES = "packages/databricks-vscode-types/package.json";
@@ -90,6 +91,17 @@ await test("releaseVersion", async (t) => {
             version: "3.1.0",
             message: /has the version 3\.0\.0-bb1/,
         },
+        ...[
+            ["with trailing spaces", "# Unreleased  \n\n- A change.\n"],
+            ["with Windows line endings", "# Unreleased\r\n\r\n- A change.\r\n"],
+            ["after a blank line", "\n# Unreleased\n\n- A change.\n"],
+            ["below other text", "Notes:\n\n# Unreleased\n\n- A change.\n"],
+        ].map(([how, changelog]) => ({
+            what: `an Unreleased heading ${how}`,
+            version: "3.1.0",
+            changelog,
+            message: /isn't exactly its first line/,
+        })),
     ];
     for (const { what, current, version, changelog, message } of refusals) {
         await t.test(`refuses ${what}, and writes nothing`, () => {
@@ -104,6 +116,7 @@ await test("releaseVersion", async (t) => {
     const titles = [
         "[3.0] Add a Send feedback command (#2382)",
         "Release: v3.1.0 (#2330)",
+        "Merge branch 'main' into release/3.x",
         "[3.0] Treat a bundle target with no mode as development  (#2378)",
     ];
     const drafted =
@@ -160,7 +173,56 @@ await test("hasDraftNotes", async (t) => {
     await t.test("is false for Unreleased notes", () => {
         assert.equal(hasDraftNotes(`${NOTES}\n${earlier}`), false);
     });
+    await t.test("is true for a draft whose marker line was only partly reworded", () => {
+        const reworded = DRAFT_MARKER.replace("rewrite it before merging", "rewrite it");
+        assert.notEqual(reworded, DRAFT_MARKER);
+        assert.equal(hasDraftNotes(`# Release: v3.2.0\n\n${reworded}\n\n- A title (#1)\n`), true);
+    });
     await t.test("only looks at the latest notes", () => {
         assert.equal(hasDraftNotes(`${NOTES}\n# Release: v3.1.0\n\n${DRAFT_MARKER}\n`), false);
+    });
+});
+
+await test("mergedTitles", async (t) => {
+    // A repo of its own, without the user's or the system's git config (signing, hooks).
+    const env = {
+        ...process.env,
+        GIT_CONFIG_GLOBAL: os.devNull,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_AUTHOR_NAME: "test",
+        GIT_AUTHOR_EMAIL: "test@example.com",
+        GIT_COMMITTER_NAME: "test",
+        GIT_COMMITTER_EMAIL: "test@example.com",
+    };
+    const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, env, stdio: "ignore" });
+    function history({ version = "3.1.0", tag = "release-v3.1.0" } = {}) {
+        const dir = repo({ version });
+        git(dir, "init", "-q", "-b", "main");
+        git(dir, "add", "-A");
+        git(dir, "commit", "-q", "-m", "Before the release");
+        git(dir, "commit", "-q", "--allow-empty", "-m", "Release: v3.1.0 (#10)");
+        if (tag) git(dir, "tag", tag);
+        for (const title of ["[3.0] First (#11)", "Second (#12)"]) {
+            git(dir, "commit", "-q", "--allow-empty", "-m", title);
+        }
+        return dir;
+    }
+
+    await t.test("lists the commits since the current version's tag, oldest first", () => {
+        assert.deepEqual(mergedTitles(history()), {
+            tag: "release-v3.1.0",
+            titles: ["[3.0] First (#11)", "Second (#12)"],
+        });
+    });
+    await t.test("has no titles when the current version's tag is missing", () => {
+        assert.deepEqual(mergedTitles(history({ tag: "release-v3.0.0" })), {
+            tag: "release-v3.1.0",
+            titles: undefined,
+        });
+    });
+    await t.test("has an empty list right after the release", () => {
+        const dir = history();
+        git(dir, "tag", "-f", "release-v3.1.0", "HEAD");
+        assert.deepEqual(mergedTitles(dir).titles, []);
     });
 });

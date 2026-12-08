@@ -23,6 +23,10 @@ const UNRELEASED = "# Unreleased\n";
 /** The line that marks notes as the draft, until someone rewrites them. */
 export const DRAFT_MARKER =
     "Draft from the titles of the pull requests merged since the last release: rewrite it before merging.";
+/** The start of that line, so a reworded rest of it still counts as the draft. */
+const DRAFT_START = "Draft from the titles of the pull requests";
+/** A `# Unreleased` heading in any form, to refuse one that isn't exactly the first line. */
+const ANY_UNRELEASED = /^[ \t]*#[ \t]*Unreleased\b/im;
 
 /** Major, minor and patch, or undefined for anything else: the Marketplace takes no suffixes. */
 function parse(version) {
@@ -46,7 +50,7 @@ function topSection(changelog) {
 
 /** Whether the CHANGELOG's latest notes are still the draft that `releaseVersion` writes. */
 export function hasDraftNotes(changelog) {
-    return topSection(changelog).includes(DRAFT_MARKER);
+    return topSection(changelog).includes(DRAFT_START);
 }
 
 /** The draft's list: release pull requests left out, and no `[3.0]` prefix. */
@@ -58,7 +62,12 @@ function draftItems(titles) {
                 .replace(/\s+/g, " ")
                 .trim(),
         )
-        .filter((title) => title !== "" && !title.startsWith("Release: v"))
+        .filter(
+            (title) =>
+                title !== "" &&
+                !title.startsWith("Release: v") &&
+                !/^Merge (branch|pull request) /.test(title),
+        )
         .map((title) => `- ${title}\n`)
         .join("");
 }
@@ -93,6 +102,11 @@ export function releaseVersion(version, dir = repoDir, titles = []) {
             notes.trim() !== ""
                 ? `${heading}${rest}`
                 : draft(heading, titles, rest.slice(notes.length));
+    } else if (ANY_UNRELEASED.test(changelog)) {
+        // Notes under a heading the release would leave behind: it must be exactly the first line.
+        throw new Error(
+            `${CHANGELOG} has a "# Unreleased" heading that isn't exactly its first line: fix the heading`,
+        );
     } else {
         released = draft(heading, titles, changelog);
     }
@@ -111,27 +125,44 @@ function draft(heading, titles, earlier) {
     return earlier.trim() === "" ? notes : `${notes}\n${earlier}`;
 }
 
-/** The titles of the commits on `main` since the current release's tag, oldest first; none without the tag. */
-function mergedTitles(dir) {
+/**
+ * The titles of the commits on the branch since the current release's tag, oldest first, and the tag. `titles` is
+ * undefined when the tag isn't there (a shallow clone, or no release yet).
+ */
+export function mergedTitles(dir = repoDir) {
     const current = readJson(path.join(dir, VERSIONED[0], "package.json")).version;
+    const tag = `release-v${current}`;
+    const git = (...args) =>
+        execFileSync("git", args, {
+            cwd: dir,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+        });
     try {
-        return execFileSync(
-            "git",
-            ["log", "--first-parent", "--reverse", "--format=%s", `release-v${current}..HEAD`],
-            { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
-        )
-            .split("\n")
-            .filter((line) => line !== "");
+        git("rev-parse", "--verify", "--quiet", `refs/tags/${tag}`);
     } catch {
-        return [];
+        return { tag, titles: undefined };
     }
+    const titles = git("log", "--first-parent", "--reverse", "--format=%s", `${tag}..HEAD`)
+        .split("\n")
+        .filter((line) => line !== "");
+    return { tag, titles };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const [version] = process.argv.slice(2);
     try {
-        releaseVersion(version, repoDir, mergedTitles(repoDir));
-        const notes = hasDraftNotes(fs.readFileSync(path.join(repoDir, CHANGELOG), "utf8"))
+        const { tag, titles } = mergedTitles(repoDir);
+        releaseVersion(version, repoDir, titles ?? []);
+        const drafted = hasDraftNotes(fs.readFileSync(path.join(repoDir, CHANGELOG), "utf8"));
+        if (drafted && titles === undefined) {
+            console.warn(
+                `No ${tag} tag here, so the draft lists no pull requests: write the notes by hand.`,
+            );
+        } else if (drafted && titles.length === 0) {
+            console.warn(`No commits since ${tag}, so the draft lists no pull requests.`);
+        }
+        const notes = drafted
             ? "wrote a draft of the release's notes: rewrite it before merging"
             : `released ${CHANGELOG}'s notes`;
         console.log(`Set ${VERSIONED.join(" and ")} to ${version}, and ${notes}.`);
