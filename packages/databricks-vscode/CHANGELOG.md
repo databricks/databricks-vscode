@@ -1,3 +1,11 @@
+# Release: v2.24.2
+
+## packages/databricks-vscode
+
+## (2026-12-08)
+
+-   Make 2.x's workflows and links work on release/2.x (#2389) ([78339de](https://github.com/databricks/databricks-vscode/commit/78339de)), closes [#2389](https://github.com/databricks/databricks-vscode/issues/2389)
+
 # Release: v2.24.1
 
 ## packages/databricks-vscode

@@ -1,3 +1,9 @@
+# Release: v2.24.2
+
+## packages/databricks-vscode-types
+
+## (2026-12-08)
+
 # Release: v2.24.1
 
 ## packages/databricks-vscode-types
