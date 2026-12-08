@@ -3,7 +3,9 @@ name: Create Release PR
 # Run it from the release branch ("Use workflow from: release/3.x", or "main" once
 # the release branch has become main). It sets the version and renames the
 # CHANGELOG's notes to the release's (`yarn release:version`), then opens a pull
-# request into the branch it ran from. Merging it makes the draft release
+# request into the branch it ran from. Without `# Unreleased` notes, the pull
+# request has a draft from the merged pull requests' titles to rewrite before
+# merging: its `yarn check` fails until then. Merging it makes the draft release
 # (create-release.yml).
 on:
     workflow_dispatch:
