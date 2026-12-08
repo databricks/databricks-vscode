@@ -152,6 +152,25 @@ export async function createProjectWithJob(
 }
 
 /**
+ * The cluster a test pipeline's updates run on. The integration CI's
+ * workspace keeps idle nodes in the pool `TEST_INSTANCE_POOL_ID` names, so a
+ * cluster from it starts without waiting for capacity; the policy's own nodes
+ * could wait past the specs' timeouts there. Without a pool (the mock, or a
+ * workspace of your own), the policy.
+ */
+export function pipelineCluster(): Record<string, unknown> {
+    const pool = process.env.TEST_INSTANCE_POOL_ID;
+    return pool
+        ? {
+              label: "default",
+              instance_pool_id: pool,
+              driver_instance_pool_id: pool,
+              num_workers: 1,
+          }
+        : { label: "default", policy_id: "001196FD671F30D0", apply_policy_default_values: true };
+}
+
+/**
  * Writes a root bundle with one pipeline whose notebook defines a view and a
  * materialized view:
  *
@@ -172,13 +191,7 @@ export async function createProjectWithPipeline(vscodeWorkspaceRoot: string) {
                         vscode_integration_test: {
                             name: pipelineName,
                             target: "vscode_integration_test",
-                            clusters: [
-                                {
-                                    label: "default",
-                                    policy_id: "001196FD671F30D0",
-                                    apply_policy_default_values: true,
-                                },
-                            ],
+                            clusters: [pipelineCluster()],
                             libraries: [{ notebook: { path: "src/notebook.ipynb" } }],
                         },
                     },
