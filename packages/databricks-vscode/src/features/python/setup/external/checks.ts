@@ -3,11 +3,13 @@ import type { InterpreterCompute } from "./interpreterCheck";
 
 /**
  * What the checklist checks against: nothing attached, a cluster that isn't
- * read yet, a cluster with its runtime and access mode, or serverless.
+ * read yet or couldn't be read, a cluster with its runtime and access mode,
+ * or serverless.
  */
 export type ChecklistCompute =
     | { readonly kind: "none" }
     | { readonly kind: "pending" }
+    | { readonly kind: "unreadable"; readonly clusterId: string; readonly message: string }
     | {
           readonly kind: "cluster";
           readonly dbrVersion: readonly (number | "x")[];
@@ -34,7 +36,8 @@ const BUILTINS = "checkBuiltins";
  * `EnvironmentDependenciesVerifier.checkCluster`, with the same strings.
  * Serverless passes; a cluster needs DBR 13 or later and a Unity Catalog
  * access mode. A passing check has no title, so no row. A cluster that
- * isn't read yet fails without a row: the check runs again once it is.
+ * isn't read yet fails without a row: the check runs again once it is. A
+ * cluster that couldn't be read fails with the read's error.
  */
 export function checkCluster(compute: ChecklistCompute): ReadinessCheck {
     if (compute.kind === "serverless") {
@@ -42,6 +45,17 @@ export function checkCluster(compute: ChecklistCompute): ReadinessCheck {
     }
     if (compute.kind === "pending") {
         return { id: CLUSTER_CHECK_ID, available: false };
+    }
+    if (compute.kind === "unreadable") {
+        const reason = `Can't read cluster ${compute.clusterId}: ${compute.message}`;
+        return {
+            id: CLUSTER_CHECK_ID,
+            available: false,
+            title: "Failed to read the attached cluster",
+            message: reason,
+            action: "attachCluster",
+            actionMessage: `${reason}. Please attach a new cluster.`,
+        };
     }
     if (compute.kind === "none") {
         return {

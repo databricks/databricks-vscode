@@ -69,6 +69,24 @@ describe("checkCluster", () => {
     it("fails without a row while the attached cluster isn't read", () => {
         expect(checkCluster({ kind: "pending" })).toEqual({ id: "checkCluster", available: false });
     });
+
+    it("names the cluster and the read's error when it can't be read, and offers another", () => {
+        expect(
+            checkCluster({
+                kind: "unreadable",
+                clusterId: "c-gone",
+                message: "Cluster c-gone does not exist",
+            }),
+        ).toEqual({
+            id: "checkCluster",
+            available: false,
+            title: "Failed to read the attached cluster",
+            message: "Can't read cluster c-gone: Cluster c-gone does not exist",
+            action: "attachCluster",
+            actionMessage:
+                "Can't read cluster c-gone: Cluster c-gone does not exist. Please attach a new cluster.",
+        });
+    });
 });
 
 describe("checkWorkspaceHasUc", () => {

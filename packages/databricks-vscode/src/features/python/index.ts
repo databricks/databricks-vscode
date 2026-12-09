@@ -13,7 +13,7 @@ import {
     type OutputChannel,
 } from "vscode";
 import { environmentsSetupLocal } from "../../kernel/cli/commands/environments";
-import { dbrVersion } from "../../kernel/compute/clusters";
+import { dbrVersion, type ClusterDetails } from "../../kernel/compute/clusters";
 import {
     ATTACH_CLUSTER_QUICK_PICK,
     SELECT_SERVERLESS_VERSION,
@@ -21,7 +21,7 @@ import {
 import { calls, type Connection } from "../../kernel/connection";
 import { JUPYTER, PYTHON } from "../../kernel/extensionDependencies";
 import type { Feature, FeatureContext, ProjectSession } from "../../kernel/feature";
-import { errorMessage, UserFacingError } from "../../platform/errors";
+import { errorMessage, isCancellation, UserFacingError } from "../../platform/errors";
 import { disposeAll, Emitter } from "../../platform/event";
 import type { ExtensionDependencies } from "../../platform/extensions";
 import { resolveSystemVariables, setting } from "../../platform/settings";
@@ -172,13 +172,42 @@ function checklistCompute(ctx: FeatureContext): ChecklistCompute {
     }
     const attached = compute.attachedCluster.value;
     if (attached?.clusterId === effective.clusterId && attached.details !== undefined) {
-        return {
-            kind: "cluster",
-            dbrVersion: dbrVersion(attached.details.sparkVersion),
-            accessMode: attached.details.accessMode,
-        };
+        return clusterCompute(attached.details);
     }
     return { kind: "pending" };
+}
+
+function clusterCompute(details: ClusterDetails): ChecklistCompute {
+    return {
+        kind: "cluster",
+        dbrVersion: dbrVersion(details.sparkVersion),
+        accessMode: details.accessMode,
+    };
+}
+
+/**
+ * `checklistCompute`, reading the attached cluster now when it isn't read
+ * yet: nothing may be polling it, the first read may still be in flight, or
+ * the last one failed. A failed read is the checklist's to show.
+ */
+async function readChecklistCompute(
+    ctx: FeatureContext,
+    signal: AbortSignal,
+): Promise<ChecklistCompute> {
+    const compute = checklistCompute(ctx);
+    const effective = ctx.kernel.compute.effective.value;
+    if (compute.kind !== "pending" || effective?.kind !== "cluster") {
+        return compute;
+    }
+    try {
+        return clusterCompute(await ctx.kernel.compute.getCluster(effective.clusterId, signal));
+    } catch (e) {
+        if (signal.aborted || isCancellation(e)) {
+            throw e;
+        }
+        ctx.log.warn(`Can't read cluster ${effective.clusterId}`, e);
+        return { kind: "unreadable", clusterId: effective.clusterId, message: errorMessage(e) };
+    }
 }
 
 /**
@@ -507,7 +536,7 @@ export const python: Feature = {
                 files: kernel.files,
                 setupMode: () => setupMode(ctx),
                 onDidChangeSetupMode: setupModeChanged.event,
-                compute: () => checklistCompute(ctx),
+                compute: (signal) => readChecklistCompute(ctx, signal),
                 onDidChangeCompute: computeChanged.event,
                 catalogs: () => catalogProbe(),
                 dbConnect: dbConnectProbe,
