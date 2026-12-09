@@ -817,11 +817,14 @@ export const python: Feature = {
             const visible = () =>
                 kernel.connection.connection !== undefined &&
                 targetMode(ctx, session) === "development";
-            // Shown, the rows need an evaluation, which loads ms-python, and the attached cluster's runtime.
+            // Shown, the rows need an evaluation, which loads ms-python. A Databricks Connect run
+            // checks the attached cluster's runtime on any target, so it is read while connected, as in 2.x.
             let observing: Disposable | undefined;
             const update = () => {
                 if (visible()) {
                     environment.start();
+                }
+                if (kernel.connection.connection !== undefined) {
                     observing ??= kernel.compute.attachedCluster.onDidChange(onCompute);
                 } else if (observing !== undefined) {
                     observing.dispose();
