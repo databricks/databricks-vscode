@@ -62,6 +62,16 @@ export async function getWorkspaceConnectionItem(): Promise<TreeItem | undefined
     return undefined;
 }
 
+/**
+ * The workspace row's description, from the DOM rather than the visible text:
+ * on a selected row, VS Code's inline actions can clip the description out of
+ * view, and `getDescription()` then returns "".
+ */
+async function workspaceConnectionDescription(): Promise<string | undefined> {
+    const item = await getWorkspaceConnectionItem();
+    return item && String(await item.description$.getProperty("textContent"));
+}
+
 /** The PROJECT section's "Local Folder" item, if it points at `folder`. */
 export async function getLocalFolderTreeItem(folder: string) {
     const section = (await getViewSection("PROJECT")) as CustomTreeSection;
@@ -105,7 +115,7 @@ export async function waitForLogin(profileName: string) {
     let last: string | undefined;
     await waitUntilSeen(
         async () => {
-            last = await (await getWorkspaceConnectionItem())?.getDescription();
+            last = await workspaceConnectionDescription();
             return last === profileName || last?.startsWith(`${profileName} · for target `);
         },
         {
@@ -128,7 +138,7 @@ export async function waitForWorkspaceConnection(description: string, timeout = 
     await waitUntilSeen(
         async () => {
             try {
-                last = await (await getWorkspaceConnectionItem())?.getDescription();
+                last = await workspaceConnectionDescription();
                 error = undefined;
             } catch (e) {
                 last = undefined;
