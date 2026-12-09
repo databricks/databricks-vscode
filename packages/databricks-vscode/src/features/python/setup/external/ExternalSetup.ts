@@ -111,10 +111,15 @@ export class ExternalSetup {
             void this.offerInstall(readiness, false);
             return;
         }
-        const detail = readiness.checks
-            .filter((c) => !c.available && !c.optional && (c.message || c.title))
-            .map((c) => c.message || c.title)
-            .join("\n");
+        const detail =
+            readiness.checks
+                .filter((c) => !c.available && !c.optional && (c.message || c.title))
+                .map((c) => c.message || c.title)
+                .join("\n") ||
+            // A failing check without a title or message (today: the cluster
+            // check while the attached cluster's details are still loading)
+            // would otherwise leave the error empty.
+            "The cluster details are still loading. Wait a moment and try again.";
         throw new UserFacingError(
             "PYTHON_ENVIRONMENT_NOT_READY",
             `Failed to set up Python environment for Databricks Connect:\n${detail}`,
