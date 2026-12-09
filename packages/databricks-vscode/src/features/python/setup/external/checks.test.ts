@@ -87,6 +87,18 @@ describe("checkCluster", () => {
                 "Can't read cluster c-gone: Cluster c-gone does not exist. Please attach a new cluster.",
         });
     });
+
+    it("doesn't double a read error's own full stop in the picker's text", () => {
+        expect(
+            checkCluster({
+                kind: "unreadable",
+                clusterId: "c-1",
+                message: "Not connected to a Databricks workspace.",
+            }).actionMessage,
+        ).toBe(
+            "Can't read cluster c-1: Not connected to a Databricks workspace. Please attach a new cluster.",
+        );
+    });
 });
 
 describe("checkWorkspaceHasUc", () => {

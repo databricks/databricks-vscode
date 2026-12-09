@@ -160,7 +160,7 @@ function targetMode(ctx: FeatureContext, session: ProjectSession): string | unde
     return session.project.config.targets.find((t) => t.name === session.target)?.mode;
 }
 
-/** What the checklist checks: serverless, the attached cluster once it is read, or nothing. */
+/** What the checklist checks: serverless, the attached cluster once it is read or its read failed, or nothing. */
 function checklistCompute(ctx: FeatureContext): ChecklistCompute {
     const { compute, settings } = ctx.kernel;
     const effective = compute.effective.value;
@@ -171,8 +171,14 @@ function checklistCompute(ctx: FeatureContext): ChecklistCompute {
         return { kind: "none" };
     }
     const attached = compute.attachedCluster.value;
-    if (attached?.clusterId === effective.clusterId && attached.details !== undefined) {
-        return clusterCompute(attached.details);
+    if (attached?.clusterId === effective.clusterId) {
+        if (attached.details !== undefined) {
+            return clusterCompute(attached.details);
+        }
+        if (attached.error !== undefined) {
+            const message = errorMessage(attached.error);
+            return { kind: "unreadable", clusterId: attached.clusterId, message };
+        }
     }
     return { kind: "pending" };
 }
@@ -186,9 +192,10 @@ function clusterCompute(details: ClusterDetails): ChecklistCompute {
 }
 
 /**
- * `checklistCompute`, reading the attached cluster now when it isn't read
- * yet: nothing may be polling it, the first read may still be in flight, or
- * the last one failed. A failed read is the checklist's to show.
+ * `checklistCompute`, reading the attached cluster now when nothing has read
+ * it yet: nothing may be polling it, or the first read is still in flight. A
+ * failed read is the checklist's to show. Signed out, nothing can be read,
+ * and the Unity Catalog row says why.
  */
 async function readChecklistCompute(
     ctx: FeatureContext,
@@ -196,7 +203,11 @@ async function readChecklistCompute(
 ): Promise<ChecklistCompute> {
     const compute = checklistCompute(ctx);
     const effective = ctx.kernel.compute.effective.value;
-    if (compute.kind !== "pending" || effective?.kind !== "cluster") {
+    if (
+        compute.kind !== "pending" ||
+        effective?.kind !== "cluster" ||
+        ctx.kernel.connection.connection === undefined
+    ) {
         return compute;
     }
     try {

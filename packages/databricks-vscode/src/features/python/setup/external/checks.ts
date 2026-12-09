@@ -54,7 +54,7 @@ export function checkCluster(compute: ChecklistCompute): ReadinessCheck {
             title: "Failed to read the attached cluster",
             message: reason,
             action: "attachCluster",
-            actionMessage: `${reason}. Please attach a new cluster.`,
+            actionMessage: `${reason.replace(/\.$/, "")}. Please attach a new cluster.`,
         };
     }
     if (compute.kind === "none") {
