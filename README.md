@@ -18,7 +18,7 @@ and chat with Databricks models.
 [**Changelog**](packages/databricks-vscode/CHANGELOG.md) ·
 [**Report an issue**](https://github.com/databricks/databricks-vscode/issues/new/choose)
 
-<img src=".github/readme/python.png" alt="VS Code with the Databricks sidebar showing the Connection, Models & AI Tools and Project views, running a Python file with Databricks Connect and printing rows from samples.nyctaxi.trips in the terminal" width="800">
+<img src=".github/readme/sign-in-and-chat.gif" alt="Signing in to a Databricks workspace with an existing profile from the Connection view, then choosing Claude Sonnet 5.5 from the Databricks models in GitHub Copilot Chat's model picker, asking for a query on samples.nyctaxi.trips, and the streamed reply" width="800">
 
 </div>
 
