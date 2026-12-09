@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Running a file with Databricks Connect works again on a `mode: production` target that uses a cluster.
 - Running a file works again on a bundle target with no `mode`, which counts as development, as in version 2. Deploying such a target no longer asks for confirmation.
 - In a Databricks remote session, a target that points at another workspace through a `<<` merge key, or under an empty block in an included file, is now paused instead of getting the session's token.
 

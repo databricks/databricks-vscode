@@ -104,8 +104,8 @@ export class ComputeService implements Disposable {
     private poll?: { clusterId: string; api: Connection["api"]; controller: AbortController };
     /**
      * The cluster that `effective` names, read only while something listens
-     * to it: the Cluster row does while it shows. Reading `value` never
-     * starts a request.
+     * to it: the Cluster row while it shows, and the Python feature while
+     * connected. Reading `value` never starts a request.
      */
     readonly attachedCluster: State<AttachedCluster | undefined>;
 

@@ -328,11 +328,19 @@ describe("python feature", () => {
         ]);
     });
 
-    it("doesn't load ms-python for a production target", async () => {
+    it("doesn't load ms-python for a production target, and reads its cluster", async () => {
         const fakePython = new FakeMsPython().install();
         const s = await setup({ productionDefault: true });
+        s.t.write(
+            "project/.databricks/bundle/prod/vscode.overrides.json",
+            JSON.stringify({ clusterId: "c-1" }),
+        );
         await s.start();
         expect(s.kernel.project.target.value).toBe("prod");
+        // Reading `value` starts no request: only the feature's own observer reads the cluster.
+        await vi.waitFor(() =>
+            expect(s.kernel.compute.attachedCluster.value?.details).toBeDefined(),
+        );
         await settle(300);
         expect(fakePython.activations).toBe(0);
     });
@@ -873,6 +881,54 @@ describe("python feature", () => {
             });
             expect(JSON.stringify(resolved["env"])).not.toContain("dapi-default");
         });
+
+        it.each([
+            ["the target's saved cluster", false],
+            ["the bundle's cluster_id", true],
+        ])(
+            "runs a file with Databricks Connect on a production target's cluster: %s",
+            async (_, fromBundle) => {
+                const fakePython = new FakeMsPython().install();
+                const s = await setup({ files: pip, productionDefault: true });
+                if (fromBundle) {
+                    s.kernel.runner.on(["bundle", "validate"], (args) => ({
+                        stdout: JSON.stringify({
+                            bundle: {
+                                name: "demo",
+                                target: args[3],
+                                mode: "production",
+                                cluster_id: "c-1",
+                            },
+                        }),
+                    }));
+                } else {
+                    s.t.write(
+                        "project/.databricks/bundle/prod/vscode.overrides.json",
+                        JSON.stringify({ clusterId: "c-1" }),
+                    );
+                }
+                // c-1 runs DBR 15.4, which this interpreter and databricks-connect match.
+                s.packages.push({ name: "databricks-connect", version: "15.4.1" });
+                fakePython.select(
+                    resolvedEnvironment({
+                        executable: s.t.write("venv/bin/python"),
+                        version: [3, 11, 9],
+                        sysPrefix: s.t.path("venv"),
+                        name: "venv",
+                    }),
+                );
+                await s.start();
+                // Reading `value` starts no request, so this waits for the feature's own read.
+                await vi.waitFor(() =>
+                    expect(s.kernel.compute.attachedCluster.value?.details).toBeDefined(),
+                );
+
+                vscode.activeEditor = Uri.file(path.join(s.root, "hello.py"));
+                await s.run(DBCONNECT_RUN_FILE);
+                expect(vscode.errors).toEqual([]);
+                expect(vscode.terminals.map((t) => t.name)).toContain("Databricks Connect");
+            },
+        );
     });
     describe("notebooks and autocomplete", () => {
         const serverless = { serverless: true, serverlessVersion: "4" };

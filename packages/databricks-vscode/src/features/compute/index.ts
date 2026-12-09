@@ -178,7 +178,7 @@ export const compute: Feature = {
             const visible = () =>
                 kernel.connection.connection !== undefined &&
                 targetMode(ctx, session) === "development";
-            // The row observes the attached cluster only while it shows, so it is read only then.
+            // The row observes the attached cluster while it shows; the Python feature does while connected.
             let observing: Disposable | undefined;
             const update = () => {
                 if (visible() && observing === undefined) {
