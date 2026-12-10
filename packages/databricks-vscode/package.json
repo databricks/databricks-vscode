@@ -93,7 +93,7 @@
         "dependency-cruiser": "^18.5.0",
         "typescript": "^7.0.2",
         "vitest": "^4.1.9",
-        "ws": "^8.21.3"
+        "ws": "^8.23.0"
     },
     "contributes": {
         "commands": [
