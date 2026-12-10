@@ -6,6 +6,7 @@ import {
     getBasicBundleConfig,
     getSimpleJobsResource,
     getUniqueResourceName,
+    pipelineCluster,
     writeRootBundleConfig,
 } from "./utils/bundle-fixtures.ts";
 import { getActionButton, waitForInput, waitForLogin } from "./utils/configuration.ts";
@@ -68,13 +69,7 @@ describe("Pipeline run variants and cancelling a run", async function () {
                                 vscode_integration_test: {
                                     name: pipelineName,
                                     target: "vscode_integration_test",
-                                    clusters: [
-                                        {
-                                            label: "default",
-                                            policy_id: "001196FD671F30D0",
-                                            apply_policy_default_values: true,
-                                        },
-                                    ],
+                                    clusters: [pipelineCluster()],
                                     libraries: [{ notebook: { path: "src/notebook.ipynb" } }],
                                 },
                             },
