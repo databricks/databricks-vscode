@@ -134,6 +134,7 @@ function setup(options: { session?: boolean; isCursor?: boolean; workspaceId?: s
             input: { type?: string; role?: string }[];
             tools: { name: string }[];
             max_output_tokens?: number;
+            prompt_cache_key?: string;
         } => {
             const body = http.to(RESPONSES)[index]?.body;
             return JSON.parse(typeof body === "string" ? body : "");
@@ -458,6 +459,22 @@ describe("UnityGatewayChatProvider chat", () => {
             "function_call_output",
         ]);
         expect(s.sent(1).tools[0]?.name).toBe("read_file");
+    });
+
+    it("sends one prompt cache key with every request of a window, and another in another window", async () => {
+        const s = setup();
+        await s.gateway.signIn("ug");
+        const other = setup();
+        await other.gateway.signIn("ug");
+
+        await chat(s.provider);
+        await chat(s.provider);
+        await chat(other.provider);
+
+        const key = s.sent(0).prompt_cache_key;
+        expect(key).toMatch(/^[0-9a-f-]{36}$/);
+        expect(s.sent(1).prompt_cache_key).toBe(key);
+        expect(other.sent(0).prompt_cache_key).not.toBe(key);
     });
 
     it("caps the output at the model's listed limit, not at the picker's default", async () => {

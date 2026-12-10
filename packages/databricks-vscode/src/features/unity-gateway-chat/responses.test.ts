@@ -85,6 +85,12 @@ describe("toResponsesRequest", () => {
         expect(toResponsesRequest(model, [], autoMode, 128_000).max_output_tokens).toBe(128_000);
     });
 
+    it("sends the prompt cache key it's given", () => {
+        expect(toResponsesRequest(model, [], autoMode, undefined, "key-1").prompt_cache_key).toBe(
+            "key-1",
+        );
+    });
+
     it("sends each message with its role, including the system prompt", () => {
         const system = {
             role: SYSTEM,
