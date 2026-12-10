@@ -44,6 +44,13 @@ import { ENVIRONMENT_GROUP_ID } from "./PythonEnvironmentSection";
 
 const A = "https://a.cloud.databricks.com";
 const CATALOGS = "/api/2.1/unity-catalog/catalogs";
+const CLUSTERS_GET = "/api/2.1/clusters/get";
+/** The cluster `setup` makes: DBR 15.4, single user. */
+const C1 = apiCluster("c-1", {
+    cluster_name: "shared",
+    spark_version: "15.4.x-scala2.12",
+    data_security_mode: "SINGLE_USER",
+});
 const tempDir = useTempDirs();
 const PACKAGE = path.resolve(__dirname, "../../..");
 /** The startup script and the autocomplete stub are the package's; other resources keep the fake path the assertions use. */
@@ -89,6 +96,8 @@ async function setup(
         settings?: Record<string, unknown>;
         overrides?: Record<string, unknown>;
         productionDefault?: boolean;
+        /** How often the attached cluster is re-read while observed; 20 ms unless set. */
+        computePollIntervalMs?: number;
         /** The host env and settings that tell the child environments apart. */
         probe?: boolean;
     } = {},
@@ -115,13 +124,7 @@ async function setup(
     const http = new FakeHttpClient()
         .on("GET", SCIM_ME, () => ({ body: { userName: "me" } }))
         .on("GET", CATALOGS, () => ({ body: { catalogs: [{ name: "main" }] } }));
-    const clusters = new FakeClusters([
-        apiCluster("c-1", {
-            cluster_name: "shared",
-            spark_version: "15.4.x-scala2.12",
-            data_security_mode: "SINGLE_USER",
-        }),
-    ]);
+    const clusters = new FakeClusters([{ ...C1 }]);
     clusters.install(http);
     const files = new FakeFileEvents();
     // Never the user's ~/.ipython.
@@ -139,7 +142,7 @@ async function setup(
         files,
         settings: kernelSettings,
         // The attached cluster is re-read on this interval while it is observed.
-        computePollIntervalMs: 20,
+        computePollIntervalMs: options.computePollIntervalMs ?? 20,
     });
     const mode = (target: string) => (target === "dev" ? "development" : "production");
     kernel.runner.on(["bundle", "validate"], (args) => ({
@@ -917,11 +920,9 @@ describe("python feature", () => {
                         name: "venv",
                     }),
                 );
+                // The poll's first read never returns, so the run starts before any read has.
+                s.http.on("GET", CLUSTERS_GET, () => new Promise(() => {}), { body: C1 });
                 await s.start();
-                // Reading `value` starts no request, so this waits for the feature's own read.
-                await vi.waitFor(() =>
-                    expect(s.kernel.compute.attachedCluster.value?.details).toBeDefined(),
-                );
 
                 vscode.activeEditor = Uri.file(path.join(s.root, "hello.py"));
                 await s.run(DBCONNECT_RUN_FILE);
@@ -929,6 +930,105 @@ describe("python feature", () => {
                 expect(vscode.terminals.map((t) => t.name)).toContain("Databricks Connect");
             },
         );
+
+        it("says why a run can't use a cluster that can't be read", async () => {
+            const fakePython = new FakeMsPython().install();
+            const s = await setup({ files: pip, overrides: { clusterId: "c-gone" } });
+            s.packages.push({ name: "databricks-connect", version: "15.4.1" });
+            fakePython.select(
+                resolvedEnvironment({
+                    executable: s.t.write("venv/bin/python"),
+                    version: [3, 11, 9],
+                    sysPrefix: s.t.path("venv"),
+                    name: "venv",
+                }),
+            );
+            await s.start();
+
+            vscode.activeEditor = Uri.file(path.join(s.root, "hello.py"));
+            await s.run(DBCONNECT_RUN_FILE).catch(() => undefined);
+            expect(vscode.errors.map((e) => e.message)).toEqual([
+                "Failed to set up Python environment for Databricks Connect:\n" +
+                    "Can't read cluster c-gone: Cluster c-gone does not exist",
+            ]);
+            expect(vscode.terminals.map((t) => t.name)).not.toContain("Databricks Connect");
+            // The run offered another cluster first, saying why.
+            expect(
+                vscode.executed
+                    .filter((e) => e.command === "databricks.connection.attachClusterQuickPick")
+                    .map((e) => e.args),
+            ).toEqual([
+                [
+                    "Can't read cluster c-gone: Cluster c-gone does not exist. Please attach a new cluster.",
+                ],
+            ]);
+            const [group] = await s.rowsWhenSettled();
+            expect((await s.rows(group)).map((r) => r.label)).toContain(
+                "Failed to read the attached cluster",
+            );
+        });
+
+        /** A pip project on a production target with cluster c-1, and a Python 3.11 interpreter with databricks-connect 15.4. */
+        async function productionOnC1(reads: Parameters<FakeHttpClient["on"]>[2][]) {
+            const fakePython = new FakeMsPython().install();
+            // One read per test: the poll doesn't come round again.
+            const s = await setup({
+                files: pip,
+                productionDefault: true,
+                computePollIntervalMs: 60_000,
+            });
+            s.t.write(
+                "project/.databricks/bundle/prod/vscode.overrides.json",
+                JSON.stringify({ clusterId: "c-1" }),
+            );
+            s.http.on("GET", CLUSTERS_GET, ...reads);
+            s.packages.push({ name: "databricks-connect", version: "15.4.1" });
+            fakePython.select(
+                resolvedEnvironment({
+                    executable: s.t.write("venv/bin/python"),
+                    version: [3, 11, 9],
+                    sysPrefix: s.t.path("venv"),
+                    name: "venv",
+                }),
+            );
+            await s.start();
+            vscode.activeEditor = Uri.file(path.join(s.root, "hello.py"));
+            return s;
+        }
+
+        it("uses the poll's failed read instead of reading the cluster again", async () => {
+            const gone = {
+                status: 404,
+                body: {
+                    error_code: "RESOURCE_DOES_NOT_EXIST",
+                    message: "Cluster c-1 does not exist",
+                },
+            };
+            const s = await productionOnC1([gone, { body: C1 }]);
+            await vi.waitFor(() =>
+                expect(s.kernel.compute.attachedCluster.value?.error).toBeDefined(),
+            );
+
+            await s.run(DBCONNECT_RUN_FILE).catch(() => undefined);
+            expect(vscode.errors.map((e) => e.message)).toEqual([
+                "Failed to set up Python environment for Databricks Connect:\n" +
+                    "Can't read cluster c-1: Cluster c-1 does not exist",
+            ]);
+            expect(s.http.to(CLUSTERS_GET)).toHaveLength(1);
+        });
+
+        it("doesn't read the cluster for a run while signed out", async () => {
+            // The poll's read never returns, then the window signs out.
+            const s = await productionOnC1([() => new Promise(() => {}), { body: C1 }]);
+            await s.kernel.connection.signOut();
+            await when(s.kernel.connection.state, (c) => c.status === "signedOut");
+
+            await s.run(DBCONNECT_RUN_FILE).catch(() => undefined);
+            expect(vscode.errors.map((e) => e.message)).toEqual([
+                "Failed to set up Python environment for Databricks Connect:\nNot signed in",
+            ]);
+            expect(s.http.to(CLUSTERS_GET)).toHaveLength(1);
+        });
     });
     describe("notebooks and autocomplete", () => {
         const serverless = { serverless: true, serverlessVersion: "4" };
