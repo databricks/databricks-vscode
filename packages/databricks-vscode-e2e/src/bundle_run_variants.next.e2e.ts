@@ -103,18 +103,40 @@ describe("Pipeline run variants and cancelling a run", async function () {
     });
 
     async function clickInline(type: "Jobs" | "Pipelines", name: string, label: string) {
-        // The resource's row can show after the Resources group does.
-        const item = await browser
-            .waitUntil(() => getResourceViewItem(explorer, type, name), {
-                timeout: 30_000,
-                interval: 1_000,
-            })
-            .catch(() => undefined);
-        assert(item, `${name} isn't in the explorer`);
-        await item.elem.moveTo();
-        const button = await getActionButton(item, label);
-        assert(button, `${name} has no "${label}" action`);
-        await button.click();
+        // The resource's row can show after the Resources group does, and the
+        // tree can redraw the row while its actions are read, which makes them
+        // stale. So the row is found, hovered and clicked again until the
+        // click goes through.
+        let last: unknown;
+        await browser
+            .waitUntil(
+                async () => {
+                    try {
+                        const item = await getResourceViewItem(explorer, type, name);
+                        if (!item) {
+                            last = `${name} isn't in the explorer`;
+                            return false;
+                        }
+                        await item.elem.moveTo();
+                        const button = await getActionButton(item, label);
+                        if (!button) {
+                            last = `${name} has no "${label}" action`;
+                            return false;
+                        }
+                        await button.click();
+                        return true;
+                    } catch (e) {
+                        last = e;
+                        return false;
+                    }
+                },
+                { timeout: 30_000, interval: 1_000 },
+            )
+            .catch(() => {
+                throw new Error(`Couldn't click "${label}" on ${name}: ${String(last)}`, {
+                    cause: last,
+                });
+            });
     }
 
     async function clearBundleLogs() {
