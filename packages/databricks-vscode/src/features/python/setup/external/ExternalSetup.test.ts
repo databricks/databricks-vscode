@@ -180,6 +180,23 @@ describe("ExternalSetup.setup", () => {
         ]);
     });
 
+    it("says the cluster is still loading instead of an empty error when only the pending cluster check fails", async () => {
+        const pendingCluster: ReadinessCheck = {
+            id: "checkCluster",
+            available: false,
+        };
+        const { setup, log } = external({
+            states: [readiness([interpreterOk, dbConnectOk, pendingCluster], VENV)],
+        });
+        const error = await setup.setup().catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(UserFacingError);
+        expect((error as UserFacingError).userMessage).toBe(
+            "Failed to set up Python environment for Databricks Connect:\n" +
+                "The cluster details are still loading. Wait a moment and try again.",
+        );
+        expect(log).toEqual([]);
+    });
+
     it("reports success without an action when everything passes", async () => {
         const { setup, log, infos } = external({
             states: [readiness([interpreterOk, dbConnectOk], VENV)],
