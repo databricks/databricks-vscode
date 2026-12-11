@@ -49,6 +49,18 @@ export async function prepareSshEditor(paths: SshEditorPaths): Promise<string> {
         path.join(settingsParent, "User"),
         process.platform === "win32" ? "junction" : "dir",
     );
+    // The extension gives the CLI the downloaded VS Code's own `code`
+    // (DATABRICKS_SSH_IDE_COMMAND), not the wrapper below, so the CLI looks for
+    // Remote-SSH in the default extensions folder. Point that at the test
+    // editor's, where the harness installed it; otherwise the CLI reinstalls it
+    // from the Marketplace on every run and a network blip fails the spec.
+    const defaultExtensions = path.join(home, ".vscode", "extensions");
+    await fs.mkdir(path.dirname(defaultExtensions), { recursive: true });
+    await fs.symlink(
+        extensionsDir,
+        defaultExtensions,
+        process.platform === "win32" ? "junction" : "dir",
+    );
     const args = [
         code,
         "--user-data-dir",
