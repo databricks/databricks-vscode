@@ -1,8 +1,9 @@
 import type { ConfigurationChangeEvent, Memento } from "vscode";
 import { createKernel, type KernelPlatform } from "../kernel/createKernel";
-import type { FeatureHost, Kernel } from "../kernel/feature";
+import type { ActionContext, FeatureHost, Kernel } from "../kernel/feature";
 import type { Host } from "../kernel/host";
 import { Telemetry, type TelemetryReporter } from "../kernel/telemetry/Telemetry";
+import { ActionRegistry, type ToolInvocation } from "../platform/actions";
 import { CommandRegistry, type CommandExecution } from "../platform/commands";
 import { ContextKeys } from "../platform/contextKeys";
 import { UserFacingError } from "../platform/errors";
@@ -10,11 +11,17 @@ import { Log, type LogEntry, type LogSink } from "../platform/log";
 import { Settings } from "../platform/settings";
 import { StateStore } from "../platform/state";
 import { ConfigurationSections } from "../platform/ui/sections";
-import { vscodeExtensions } from "../platform/workspace";
+import { vscodeExtensions, vscodeLanguageModelTools } from "../platform/workspace";
 import { FakeProcessRunner } from "./fakeCli";
 import { globFileSearch } from "./fileSearch";
 import { FakeHttpClient } from "./fakeHttp";
-import { commands, window } from "./vscode";
+import {
+    CancellationTokenSource,
+    commands,
+    host as vscodeHost,
+    LanguageModelTextPart,
+    window,
+} from "./vscode";
 
 /** An in-memory `Memento`. */
 export function fakeMemento(): Memento & { store: Map<string, unknown> } {
@@ -201,13 +208,40 @@ export function fakeFeatureHost(kernel: Kernel & { readonly host?: Host } = fake
         current: () => kernel.project.active.value,
         unavailable: () => new UserFacingError("NO_PROJECT", "Open a Databricks project first."),
     });
+    const invocations: ToolInvocation[] = [];
+    const actions = new ActionRegistry<ActionContext>(
+        vscodeLanguageModelTools,
+        (e) => invocations.push(e),
+        log,
+    );
     const host: FeatureHost = {
         kernel,
         registry,
+        actions,
         sections: new ConfigurationSections(),
         telemetry,
         log,
         ...(kernel.host !== undefined ? { host: kernel.host } : {}),
     };
-    return { host, log, reporter, executions };
+    return { host, log, reporter, executions, invocations };
+}
+
+/**
+ * Runs a registered language model tool as VS Code's chat does, outside a
+ * chat request, and resolves to its text; rejects as the tool does.
+ */
+export async function invokeTool(
+    name: string,
+    input: unknown = {},
+    cancellation = new CancellationTokenSource(),
+): Promise<string> {
+    const tool = vscodeHost.tools.get(name);
+    if (tool === undefined) {
+        throw new Error(`No tool ${name} is registered`);
+    }
+    await tool.prepareInvocation?.({ input }, cancellation.token);
+    const result = await tool.invoke({ input, toolInvocationToken: undefined }, cancellation.token);
+    return result.content
+        .map((part) => (part instanceof LanguageModelTextPart ? part.value : ""))
+        .join("");
 }

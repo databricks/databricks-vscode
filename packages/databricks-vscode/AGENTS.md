@@ -17,6 +17,10 @@ relative to `src/` unless they start with the package or repo root.
 - In `platform/`, only `workspace.ts`, `ui/quickPick.ts`, `ui/treeCommands.ts`
   and `ui/WebviewHost.ts` load `vscode` at runtime; the rest use `import type`.
 - `test-support/` is importable only from tests.
+- Action modules (`features/<name>/actions.ts` or `actions/`, and
+  `platform/actions.ts`) import no `vscode`, not even types, and no adapter;
+  `test/contract/tools.test.ts` also loads each with a `vscode` that throws,
+  which catches one reached through another module.
 - These rules are in `.dependency-cruiser.cjs` (package root), which
   `test/contract/boundaries.test.ts` runs on `src/` and on a fixture that
   breaks each rule once; add a fixture with every new rule. Oxlint bans
@@ -38,6 +42,9 @@ listed in `features.ts`. It gets a `FeatureContext`:
   extensions it relies on, which may be missing or disabled), `childEnv()`,
   `capabilities`.
 - `ctx.commands`: `register`, `registerInternal`, `execute`.
+- `ctx.actions`: `register`, for an action that AI agents run as a language
+  model tool (`platform/actions.ts`; "Add an agent tool" in the root
+  `AGENTS.md`).
 - `ctx.sections`: rows of the configuration view.
 - `ctx.telemetry`, `ctx.log` (tagged with the feature id), `ctx.subscriptions`.
 - `ctx.whileConnected(start)` / `ctx.whileProjectSession(start)`: run `start`
@@ -107,6 +114,8 @@ obvious from the name:
 - `kernel/project/TargetFiles.ts`: per-target choices in
   `vscode.overrides.json` (compute, etc.) and `vscode.bundlevars.json`
   (variable overrides, passed to the CLI as `BUNDLE_VAR_*` by `childEnv`).
+- `features/<name>/actions.ts`: what AI agents can run, as language model
+  tools; `features/project/actions.ts` has `databricks_get_project_state`.
 - `kernel/bundle/BundleOperations.ts`: deploy, destroy and one-off sync run in
   a queue, one at a time; `bundle run` runs beside it.
 
@@ -132,6 +141,9 @@ commands, views and titles the e2e specs use.
   minimal stand-in that records calls in `host` (commands, errors, quick
   picks, tree providers). Call `host.reset()` between tests. Extend it when
   code needs more, without modelling behaviour no test relies on.
+- `invokeTool(name, input)` (`test-support/fakes.ts`) runs a registered
+  language model tool as chat does; `fakeFeatureHost()` records its
+  `toolInvocation` events in `invocations`.
 - Fakes are in `test-support/`: `fakeKernel()`, `fakeFeatureHost()`,
   `fakeMemento()`, `fakeSettings()`, `FakeHttpClient`, fake CLI, clusters and
   files, and `useTempDirs()` for temporary folders.
