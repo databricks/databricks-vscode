@@ -1,3 +1,5 @@
+import type { z } from "zod";
+import type { ActionRegistry, ActionSpec } from "../platform/actions";
 import type {
     CommandHandler,
     CommandOptions,
@@ -155,6 +157,24 @@ export interface FeatureCommands {
     showError(error: UserFacingError): Promise<void>;
 }
 
+/** What an action's `run` gets besides its input and signal. */
+export interface ActionContext {
+    readonly kernel: Kernel;
+}
+
+/** An action a feature declares in its `actions.ts` (`platform/actions.ts`). */
+export type FeatureAction<I extends z.ZodObject, R> = ActionSpec<ActionContext, I, R>;
+
+/** Actions registered through it are disposed with the feature. */
+interface FeatureActions {
+    /**
+     * Registers the action and its language model tool. Like a command, it
+     * needs a `Feature.session` entry under its ID; in a session window, an
+     * action declared unavailable there answers with that entry's texts.
+     */
+    register<I extends z.ZodObject, R>(spec: FeatureAction<I, R>): void;
+}
+
 /**
  * The active bundle project and its target. The connection isn't
  * part of it: the project's rows must render while signed out too.
@@ -168,6 +188,7 @@ export interface ProjectSession {
 export interface FeatureContext {
     readonly kernel: Kernel;
     readonly commands: FeatureCommands;
+    readonly actions: FeatureActions;
     readonly sections: ConfigurationSections;
     readonly telemetry: TelemetryRecorder;
     /** Tagged with the feature's id. */
@@ -210,8 +231,8 @@ export interface Feature {
     /** Feeds `telemetry.json`. */
     readonly telemetryEvents?: readonly TelemetryEvent<EventProperties | undefined>[];
     /**
-     * How each command and view the feature contributes behaves in a session
-     * window, by ID; internal commands may have an entry too.
+     * How each command, view and action the feature contributes behaves in a
+     * session window, by ID; internal commands may have an entry too.
      * `test/contract/hosts.test.ts` checks it against what `register()`
      * registers and against `package.json`.
      */
@@ -228,6 +249,7 @@ export interface Feature {
 export interface FeatureHost {
     readonly kernel: Kernel;
     readonly registry: CommandRegistry;
+    readonly actions: ActionRegistry<ActionContext>;
     readonly sections: ConfigurationSections;
     readonly telemetry: TelemetryRecorder;
     readonly log: Logger;
@@ -240,6 +262,8 @@ export interface RegisteredFeature {
     readonly ctx: FeatureContext;
     /** The command IDs the feature registered. */
     readonly commandIds: readonly string[];
+    /** The IDs of the actions it registered. */
+    readonly actionIds: readonly string[];
     readonly error?: unknown;
 }
 
@@ -254,6 +278,7 @@ export function registerFeatures(
     return features.map((feature) => {
         const subscriptions: Disposable[] = [];
         const commandIds: string[] = [];
+        const actionIds: string[] = [];
         const log = host.log.child(feature.id);
         const ctx: FeatureContext = {
             kernel: host.kernel,
@@ -289,40 +314,62 @@ export function registerFeatures(
                 execute: (command, arg) => host.registry.executeInternal(command, arg),
                 showError: (error) => host.registry.showError(error),
             },
+            actions: {
+                register: (spec) => {
+                    subscriptions.push(
+                        host.actions.register(
+                            spec,
+                            { kernel: host.kernel },
+                            sessionRefusal(feature, spec.id, host.host),
+                        ),
+                    );
+                    actionIds.push(spec.id);
+                },
+            },
         };
         try {
             feature.register(ctx);
-            return { feature, ctx, commandIds };
+            return { feature, ctx, commandIds, actionIds };
         } catch (error) {
             host.log.error(`Feature ${feature.id} failed to register`, error);
             disposeAll(subscriptions);
-            return { feature, ctx, commandIds, error };
+            return { feature, ctx, commandIds, actionIds, error };
         }
     });
 }
 
 /**
- * In a session window, the handler that replaces a command the feature
- * declares unavailable there: it fails with the declaration's reason and
- * what to do instead, without the command's scope, so every way to run it
- * (a menu, a keybinding, another extension, a feature's own call) gets the
- * same answer. Undefined elsewhere, and for every other command.
+ * In a session window, the error for a command or action the feature declares
+ * unavailable there: the declaration's reason and what to do instead. It
+ * replaces running it, without its scope, so every way to run it (a menu, a
+ * keybinding, another extension, a feature's own call, an agent's tool call)
+ * gets the same answer. Undefined elsewhere, and for everything else.
  */
+function sessionRefusal(
+    feature: Feature,
+    id: string,
+    host: Host | undefined,
+): (() => UserFacingError) | undefined {
+    const support = host?.kind === "session" ? feature.session?.[id] : undefined;
+    if (support === undefined || support === "same" || "adapted" in support) {
+        return undefined;
+    }
+    return () =>
+        new UserFacingError("UNAVAILABLE_IN_SESSION", `${support.unavailable} ${support.instead}`);
+}
+
+/** The handler that replaces a command `sessionRefusal` refuses. */
 function unavailableHere(
     feature: Feature,
     id: string,
     host: Host | undefined,
 ): (() => never) | undefined {
-    const support = host?.kind === "session" ? feature.session?.[id] : undefined;
-    if (support === undefined || support === "same" || "adapted" in support) {
-        return undefined;
-    }
-    return () => {
-        throw new UserFacingError(
-            "UNAVAILABLE_IN_SESSION",
-            `${support.unavailable} ${support.instead}`,
-        );
-    };
+    const refusal = sessionRefusal(feature, id, host);
+    return refusal === undefined
+        ? undefined
+        : () => {
+              throw refusal();
+          };
 }
 
 export function startFeatures(registered: readonly RegisteredFeature[]): void {

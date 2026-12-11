@@ -37,6 +37,8 @@ interface Registrations {
     readonly commands: readonly string[];
     /** The views whose tree data provider it registered. */
     readonly views: readonly string[];
+    /** Its actions' IDs: each is a language model tool. */
+    readonly actions: readonly string[];
 }
 
 /** What each feature registers, one feature at a time, in a window on `host`. */
@@ -51,6 +53,7 @@ function registrations(host?: Host): Registrations[] {
             feature,
             commands: registered!.commandIds,
             views: [...vscode.treeDataProviders.keys()].filter((id) => !before.has(id)),
+            actions: registered!.actionIds,
         };
     });
 }
@@ -71,16 +74,20 @@ function whenClauses(): { where: string; when: string }[] {
 }
 
 describe("host contract", () => {
-    it("declares the session behaviour of every command and view a feature contributes, and of nothing it doesn't register", () => {
+    it("declares the session behaviour of every command, view and action a feature contributes, and of nothing it doesn't register", () => {
         const problems: string[] = [];
-        for (const { feature, commands, views } of registrations()) {
+        for (const { feature, commands, views, actions } of registrations()) {
             const declared = Object.keys(feature.session ?? {});
-            const contributed = [...commands.filter((id) => contributedCommands.has(id)), ...views];
+            const contributed = [
+                ...commands.filter((id) => contributedCommands.has(id)),
+                ...views,
+                ...actions,
+            ];
             for (const id of contributed.filter((id) => !declared.includes(id))) {
                 problems.push(`${feature.id}: ${id} has no session entry`);
             }
             for (const id of declared.filter(
-                (id) => !commands.includes(id) && !views.includes(id),
+                (id) => !commands.includes(id) && !views.includes(id) && !actions.includes(id),
             )) {
                 problems.push(`${feature.id}: ${id} has a session entry but isn't registered`);
             }
@@ -105,12 +112,13 @@ describe("host contract", () => {
         expect(problems).toEqual([]);
     });
 
-    it("registers the same commands and views in a session window as in a local one", () => {
+    it("registers the same commands, views and actions in a session window as in a local one", () => {
         const ids = (all: Registrations[]) =>
             all.map((r) => ({
                 feature: r.feature.id,
                 commands: [...r.commands].sort(),
                 views: [...r.views].sort(),
+                actions: [...r.actions].sort(),
             }));
         expect(ids(registrations(SERVERLESS_SESSION))).toEqual(ids(registrations()));
     });

@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { host as vscode } from "../test-support/vscode";
+import { invokeTool } from "../test-support/fakes";
+import { CancellationError, CancellationTokenSource, host as vscode } from "../test-support/vscode";
 import { liveListenerCount } from "./event";
-import { vscodeExtensions, vscodeFileSearch, workspaceFolders } from "./workspace";
+import {
+    vscodeExtensions,
+    vscodeFileSearch,
+    vscodeLanguageModelTools,
+    workspaceFolders,
+} from "./workspace";
 
 describe("workspaceFolders", () => {
     beforeEach(() => vscode.reset());
@@ -100,5 +106,52 @@ describe("vscodeExtensions", () => {
         expect(vscode.executed).toEqual([
             { command: "workbench.extensions.search", args: ["@id:redhat.vscode-yaml"] },
         ]);
+    });
+});
+
+describe("vscodeLanguageModelTools", () => {
+    beforeEach(() => vscode.reset());
+
+    const register = (invoke: (input: unknown, signal: AbortSignal) => Promise<string>) =>
+        vscodeLanguageModelTools.registerTool("test_tool", {
+            prepare: () => ({ invocationMessage: "Testing" }),
+            invoke,
+        });
+
+    it("registers the tool with lm.registerTool, its text as the result, until disposed", async () => {
+        const registration = register(async (input) => `got ${JSON.stringify(input)}`);
+
+        expect(
+            vscode.tools.get("test_tool")?.prepareInvocation?.({ input: {} }, undefined),
+        ).toEqual({ invocationMessage: "Testing" });
+        await expect(invokeTool("test_tool", { a: 1 })).resolves.toBe('got {"a":1}');
+        registration.dispose();
+        expect(vscode.tools.has("test_tool")).toBe(false);
+    });
+
+    it("aborts the tool's signal on cancellation, and rejects with VS Code's CancellationError", async () => {
+        let signal: AbortSignal | undefined;
+        register(
+            (_input, s) =>
+                new Promise((_resolve, reject) => {
+                    signal = s;
+                    s.addEventListener("abort", () => reject(new Error("aborted")));
+                }),
+        );
+        const cancellation = new CancellationTokenSource();
+
+        const result = invokeTool("test_tool", {}, cancellation);
+        await Promise.resolve();
+        cancellation.cancel();
+        await expect(result).rejects.toBeInstanceOf(CancellationError);
+        expect(signal?.aborted).toBe(true);
+    });
+
+    it("passes the tool's error on when nothing cancelled it", async () => {
+        register(async () => {
+            throw new Error("Sign in to Databricks first.");
+        });
+
+        await expect(invokeTool("test_tool")).rejects.toThrow("Sign in to Databricks first.");
     });
 });

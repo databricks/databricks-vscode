@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import type { Disposable } from "vscode";
+import type { LanguageModelToolHost } from "./actions";
 import type { ExtensionHost } from "./extensions";
 import type { FileEvents } from "./fileEvents";
 import type { FileSearch } from "./fileSearch";
@@ -66,6 +67,54 @@ export const vscodeExtensions: ExtensionHost = {
                 : vscode.commands.executeCommand("workbench.extensions.installExtension", id),
         ),
     show: (id) => vscode.commands.executeCommand("workbench.extensions.search", `@id:${id}`),
+};
+
+/**
+ * `LanguageModelToolHost` over `vscode.lm.registerTool`. A tool's text is its
+ * result; a cancelled request rejects with VS Code's `CancellationError`,
+ * which chat shows as cancelled rather than as a failed tool. An editor
+ * without the language model tools API, such as Cursor, gets no tools: the
+ * actions' commands still work, and the feature registering them isn't
+ * skipped for a missing API.
+ */
+export const vscodeLanguageModelTools: LanguageModelToolHost = {
+    registerTool(name, tool) {
+        const none = { dispose: () => {} };
+        if (typeof vscode.lm?.registerTool !== "function") {
+            return none;
+        }
+        try {
+            return vscode.lm.registerTool<unknown>(name, {
+                prepareInvocation: () => tool.prepare(),
+                async invoke({ input }, token) {
+                    const controller = new AbortController();
+                    const cancelled = token.onCancellationRequested(() => controller.abort());
+                    if (token.isCancellationRequested) {
+                        controller.abort();
+                    }
+                    try {
+                        const text = await tool.invoke(input, controller.signal);
+                        return new vscode.LanguageModelToolResult([
+                            new vscode.LanguageModelTextPart(text),
+                        ]);
+                    } catch (e) {
+                        if (token.isCancellationRequested) {
+                            throw new vscode.CancellationError();
+                        }
+                        throw e;
+                    } finally {
+                        cancelled.dispose();
+                    }
+                },
+            });
+        } catch {
+            // An editor that stubs the API, as Cursor does, may throw here: the
+            // window then has no tools, and its features still register. In VS
+            // Code it throws only for a tool `package.json` doesn't contribute,
+            // which `src/test/contract/tools.test.ts` rules out.
+            return none;
+        }
+    },
 };
 
 /** The paths of the window's workspace folders, in order, kept current. */

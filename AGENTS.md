@@ -68,6 +68,13 @@ covers what, and what only review catches.
 - Register commands through `ctx.commands`. That disposes them with the
   feature, records the IDs the manifest contract compares with `package.json`,
   renders errors and records `commandExecution` telemetry.
+- Expose something to AI agents only as an action: declare it in the feature's
+  `features/<name>/actions.ts` and register it with `ctx.actions`
+  (`platform/actions.ts`, the recipe below). Its `run` has no UI, and its module
+  loads no `vscode` at runtime, even through another module. `ActionRegistry` applies the
+  session entries, validates the input, turns errors into text for the model
+  and records `toolInvocation` telemetry. A tool's result is for a model that
+  may be a third party's: a summary, never credentials or environment variables.
 - Build SDK clients only through `connection.api.get(Client)`. `ApiClients`
   shares the connection's host, credentials and transport, and turns off the
   SDK's own profile lookup, so ambient `DATABRICKS_*` variables can't override
@@ -93,7 +100,7 @@ covers what, and what only review catches.
 - The extension runs in local windows and in session windows, whose
   extension host runs on Databricks compute (`kernel/host/`). Features read
   `ctx.kernel.capabilities`, never where they run. Each declares how every
-  command and view it contributes behaves in a session window
+  command, view and action it contributes behaves in a session window
   (`Feature.session`), and a when-clause hides what a host lacks with a
   `databricks.context.host.*` key, never `databricks.context.remoteMode`.
   `src/test/contract/hosts.test.ts` checks the entries against
@@ -141,6 +148,15 @@ Steps marked (inferred) follow the code's pattern but no test enforces them.
 4. Every `databricks.*` key in its `enablement`/`when` must be declared with `contextKey()` and listed in a feature's `contextKeys`.
 5. If an e2e spec runs it with `executeCommand`, add it to `src/test/contract/e2eContract.json` `commands`.
 6. Add a unit test beside the feature; run `yarn check`.
+
+**Add an agent tool**
+
+1. Declare the action in the owning feature's `features/<name>/actions.ts`, as a `FeatureAction<typeof INPUT, Result>` (`kernel/feature.ts`): an `id` (`databricks.<area>.<name>`, its command's ID if it has one), a flat zod `input` with a `.describe()` on each field, a `run(input, {kernel, signal})` that does the work without UI, and `tool`: a `databricks_<verb>_<noun>` name, a `databricks<Name>` reference name, a description for the model (what it does, when to call it, what it returns) and one for people.
+2. Register it in the feature's `register()`: `ctx.actions.register(SPEC)`.
+3. Contribute it in `packages/databricks-vscode/package.json` `contributes.languageModelTools`. `src/test/contract/tools.test.ts` fails, printing the entry it expects with its `inputSchema`, until the two match.
+4. Declare how it behaves in a session window in the feature's `session` map, under the action's `id`, as for a command. A session window answers the model with an unavailable entry's texts.
+5. Return a summary: no credentials, tokens or environment variables, and workspace content (names, messages, logs) as data, not instructions; the registry cuts results at 8,000 characters. Where a view shows the state, read what the view reads rather than fetching it. A tool that changes anything needs a confirmation first, which the registry doesn't support yet.
+6. Test it with `invokeTool(name, input)` (`src/test-support/fakes.ts`), which runs it as chat does, in a local window and under a session host (`fakeKernel({host})`, `src/test-support/sessionEnv.ts`); run `yarn check`. Review then checks what `REVIEW.md` ("Agent tools") lists.
 
 **Add a setting**
 
