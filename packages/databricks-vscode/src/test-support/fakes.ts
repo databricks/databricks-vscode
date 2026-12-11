@@ -211,6 +211,7 @@ export function fakeFeatureHost(kernel: Kernel & { readonly host?: Host } = fake
     const invocations: ToolInvocation[] = [];
     const actions = new ActionRegistry<ActionContext>(
         vscodeLanguageModelTools,
+        registry,
         (e) => invocations.push(e),
         log,
     );

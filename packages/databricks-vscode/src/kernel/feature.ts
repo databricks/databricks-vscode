@@ -6,6 +6,7 @@ import type {
     CommandRegistry,
     InternalCommand,
     ScopeName,
+    Scopes,
 } from "../platform/commands";
 import type { ContextKey, ContextKeys, ContextValue } from "../platform/contextKeys";
 import { disposeAll, type Disposable } from "../platform/event";
@@ -163,16 +164,40 @@ export interface ActionContext {
 }
 
 /** An action a feature declares in its `actions.ts` (`platform/actions.ts`). */
-export type FeatureAction<I extends z.ZodObject, R> = ActionSpec<ActionContext, I, R>;
+export type FeatureAction<I extends z.ZodObject, R, S extends ScopeName = "window"> = ActionSpec<
+    ActionContext,
+    I,
+    R,
+    S
+>;
+
+/**
+ * An action's command: the UI around it. The command is registered as any
+ * command is, with the action's ID and scope, so it keeps its scope check,
+ * error notifications and `commandExecution`; its handler runs the action
+ * through `ActionRegistry`, as the tool does.
+ */
+interface CommandBinding<I extends z.ZodObject, S extends ScopeName> {
+    /**
+     * The prompts, given the scope's value and the `executeCommand`
+     * arguments: what the user chose, as the action's input. Throws
+     * `CancelledError` when the user dismisses one.
+     */
+    collect(scope: Scopes[S], ...args: unknown[]): Promise<z.input<I>>;
+}
 
 /** Actions registered through it are disposed with the feature. */
 interface FeatureActions {
     /**
-     * Registers the action and its language model tool. Like a command, it
-     * needs a `Feature.session` entry under its ID; in a session window, an
-     * action declared unavailable there answers with that entry's texts.
+     * Registers the action, its language model tool and, with `command`, its
+     * command. Like a command, it needs a `Feature.session` entry under its
+     * ID; in a session window, an action declared unavailable there answers
+     * with that entry's texts, from the tool and the command alike.
      */
-    register<I extends z.ZodObject, R>(spec: FeatureAction<I, R>): void;
+    register<I extends z.ZodObject, R, S extends ScopeName = "window">(
+        spec: FeatureAction<I, R, S>,
+        exposures?: { readonly command?: CommandBinding<I, S> },
+    ): void;
 }
 
 /**
@@ -280,6 +305,19 @@ export function registerFeatures(
         const commandIds: string[] = [];
         const actionIds: string[] = [];
         const log = host.log.child(feature.id);
+        const registerCommand = <S extends ScopeName = "window">(
+            id: string,
+            handler: CommandHandler<S>,
+            options?: CommandOptions<S>,
+        ) => {
+            const refusal = unavailableHere(feature, id, host.host);
+            subscriptions.push(
+                refusal === undefined
+                    ? host.registry.register<S>(id, handler, options)
+                    : host.registry.register(id, refusal),
+            );
+            commandIds.push(id);
+        };
         const ctx: FeatureContext = {
             kernel: host.kernel,
             sections: host.sections,
@@ -293,19 +331,7 @@ export function registerFeatures(
                 subscriptions.push(bindToProjectSession(host.kernel.project, start, log));
             },
             commands: {
-                register: <S extends ScopeName = "window">(
-                    id: string,
-                    handler: CommandHandler<S>,
-                    options?: CommandOptions<S>,
-                ) => {
-                    const refusal = unavailableHere(feature, id, host.host);
-                    subscriptions.push(
-                        refusal === undefined
-                            ? host.registry.register<S>(id, handler, options)
-                            : host.registry.register(id, refusal),
-                    );
-                    commandIds.push(id);
-                },
+                register: registerCommand,
                 registerInternal: (command, handler) => {
                     const refusal = unavailableHere(feature, command.id, host.host);
                     subscriptions.push(host.registry.register(command.id, refusal ?? handler));
@@ -315,15 +341,26 @@ export function registerFeatures(
                 showError: (error) => host.registry.showError(error),
             },
             actions: {
-                register: (spec) => {
+                register: (spec, exposures = {}) => {
+                    const context: ActionContext = { kernel: host.kernel };
                     subscriptions.push(
                         host.actions.register(
                             spec,
-                            { kernel: host.kernel },
+                            context,
                             sessionRefusal(feature, spec.id, host.host),
                         ),
                     );
                     actionIds.push(spec.id);
+                    const binding = exposures.command;
+                    if (binding !== undefined) {
+                        registerCommand(
+                            spec.id,
+                            commandHandler(spec, binding, (scope, input) =>
+                                host.actions.runForCommand(spec, scope, input, context),
+                            ),
+                            spec.scope === undefined ? {} : { scope: spec.scope },
+                        );
+                    }
                 },
             },
         };
@@ -356,6 +393,30 @@ function sessionRefusal(
     }
     return () =>
         new UserFacingError("UNAVAILABLE_IN_SESSION", `${support.unavailable} ${support.instead}`);
+}
+
+/**
+ * An action's command handler: the binding's prompts, then the action. A
+ * scoped command gets the scope's value first, a window command only the
+ * `executeCommand` arguments (`CommandHandler`).
+ */
+function commandHandler<I extends z.ZodObject, R, S extends ScopeName>(
+    spec: FeatureAction<I, R, S>,
+    binding: CommandBinding<I, S>,
+    run: (scope: Scopes[S], input: z.input<I>) => Promise<R>,
+): CommandHandler<S> {
+    // The command returns nothing, as it did before it was an action: its
+    // result is for a model, not for `executeCommand` callers.
+    const handle = async (scope: Scopes[S], args: unknown[]): Promise<void> => {
+        await run(scope, await binding.collect(scope, ...args));
+    };
+    // TypeScript can't narrow `CommandHandler<S>`, a conditional type, from
+    // `spec.scope`: these are its two forms, and `undefined` is Scopes["window"].
+    const handler =
+        spec.scope === undefined || spec.scope === "window"
+            ? (...args: unknown[]) => handle(undefined as Scopes[S], args)
+            : (scope: Scopes[S], ...args: unknown[]) => handle(scope, args);
+    return handler as CommandHandler<S>;
 }
 
 /** The handler that replaces a command `sessionRefusal` refuses. */
