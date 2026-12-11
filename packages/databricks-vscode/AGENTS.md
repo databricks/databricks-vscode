@@ -116,7 +116,10 @@ obvious from the name:
   (variable overrides, passed to the CLI as `BUNDLE_VAR_*` by `childEnv`).
 - `features/<name>/actions.ts`: what AI agents can run, as language model
   tools; `features/project/actions.ts` has `databricks_get_project_state` and
-  `databricks_select_target`, the action of the target picker's command.
+  `databricks_select_target`, the action of the target picker's command. Its
+  `guard` refuses a target that names another workspace than the window's, or
+  whose workspace it can't tell, and allows any target in a remote session
+  window; the picker runs `run` without it.
 - `kernel/bundle/BundleOperations.ts`: deploy, destroy and one-off sync run in
   a queue, one at a time; `bundle run` runs beside it.
 

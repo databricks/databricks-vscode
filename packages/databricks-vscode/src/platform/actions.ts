@@ -36,7 +36,7 @@ export interface ActionSpec<C, I extends z.ZodObject, R, S extends ScopeName = "
     readonly input: I;
     /** The work, with no UI: no prompts, notifications or progress. */
     run(input: z.output<I>, context: C & RunContext<S>): Promise<R>;
-    readonly tool: ToolExposure<R>;
+    readonly tool: ToolExposure<R, z.output<I>, C & RunContext<S>>;
 }
 
 interface RunContext<S extends ScopeName> {
@@ -61,7 +61,7 @@ export interface ScopeResolver {
 type AnyActionSpec<C> = ActionSpec<C, z.ZodObject, unknown, ScopeName>;
 
 /** The action as a language model tool. `package.json` contributes the same metadata. */
-interface ToolExposure<R> {
+interface ToolExposure<R, I, X> {
     /** `databricks_<verb>_<noun>`. */
     readonly name: string;
     readonly displayName: string;
@@ -73,6 +73,14 @@ interface ToolExposure<R> {
     readonly toolReferenceName: string;
     /** Shown in the chat while the tool runs. */
     readonly invocationMessage: string;
+    /**
+     * An agent-only policy: what the user may do and the agent may not, such as
+     * moving the window to another workspace. For a tool call, the registry
+     * runs it after the scope resolves and before `run`, with the same input
+     * and context; a command never runs it. To refuse, throw a
+     * `UserFacingError`: `run` doesn't run, and the model gets its message.
+     */
+    readonly guard?: (input: I, context: X) => Promise<void>;
     /**
      * The text the model gets: a summary, never credentials or environment
      * variables. The model may be a third party's, and workspace content
@@ -208,7 +216,14 @@ export class ActionRegistry<C> {
             if (signal.aborted) {
                 throw new CancelledError();
             }
-            return capped(spec.tool.result(await spec.run(parsed, { ...context, signal, scope })));
+            const runContext = { ...context, signal, scope };
+            // The agent's policy comes first; a refusal is this call's error, as any other.
+            await spec.tool.guard?.(parsed, runContext);
+            // The guard may have waited: a call cancelled meanwhile doesn't run.
+            if (signal.aborted) {
+                throw new CancelledError();
+            }
+            return capped(spec.tool.result(await spec.run(parsed, runContext)));
         } catch (e) {
             if (isCancellation(e)) {
                 errorCode = "CANCELLED";

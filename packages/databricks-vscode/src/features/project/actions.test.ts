@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttachedCluster } from "../../kernel/compute/ComputeService";
 import type { Compute } from "../../kernel/compute/effectiveCompute";
 import type { Connection, ConnectionState } from "../../kernel/connection/ConnectionService";
@@ -16,11 +16,12 @@ import { evaluateWhen } from "../../test-support/whenClause";
 import {
     SERVERLESS_CLUSTER_ID,
     SERVERLESS_SESSION,
+    SERVERLESS_SESSION_ENV,
     SESSION_HOST,
     SESSION_TOKEN,
 } from "../../test-support/sessionEnv";
 import { useTempDirs } from "../../test-support/tempDir";
-import { host as vscode } from "../../test-support/vscode";
+import { CancellationTokenSource, host as vscode } from "../../test-support/vscode";
 import {
     GET_PROJECT_STATE,
     projectState,
@@ -31,6 +32,19 @@ import {
 import { project } from "./index";
 
 const HOST = "https://a.cloud.databricks.com";
+const ELSEWHERE = "https://elsewhere.cloud.databricks.com";
+/** A profile for the elsewhere workspace, in the config file. */
+const ELSEWHERE_PROFILE = `[elsewhere]\nhost = ${ELSEWHERE}\ntoken = dapi-elsewhere\n`;
+/** Workspaces 2 and 3 on one unified host, told apart by their IDs. */
+const WS2_PROFILE = "[ws2]\nhost = https://u.databricks.com\nworkspace_id = 2\ntoken = dapi-ws2\n";
+const WS3_PROFILE = "[ws3]\nhost = https://u.databricks.com\nworkspace_id = 3\ntoken = dapi-ws3\n";
+const UNIFIED_PROFILES = WS2_PROFILE + WS3_PROFILE;
+/** An account-only profile on the unified host: an account ID and no workspace ID. */
+const ACCOUNT_PROFILE =
+    "[acct]\nhost = https://u.databricks.com\naccount_id = 1234\ntoken = dapi-acct\n";
+/** A profile for the unified host with no workspace ID. */
+const PLAIN_PROFILE = "[plain]\nhost = https://u.databricks.com\ntoken = dapi-plain\n";
+const PLAIN2_PROFILE = "[plain2]\nhost = https://u.databricks.com\ntoken = dapi-plain2\n";
 
 const PROJECT: Project = {
     root: "/work/demo",
@@ -244,18 +258,57 @@ const tempDir = useTempDirs();
  * in one workspace, the kernel started, dev selected and validated. The fake
  * CLI answers validate for either target.
  */
-async function bundleWindow(extraTargets = "") {
+async function bundleWindow(
+    extraTargets = "",
+    {
+        profiles = "",
+        devHost = HOST,
+        overrides = {},
+        noDefault = false,
+        hold,
+        unreadableProfiles = false,
+        workspaceHeader,
+    }: {
+        profiles?: string;
+        devHost?: string;
+        /** Each target's `vscode.overrides.json`, by target. */
+        overrides?: Record<string, Record<string, unknown>>;
+        noDefault?: boolean;
+        /** Holds the connection's SCIM `me` until this settles: the window is connecting until then. */
+        hold?: Promise<unknown>;
+        /** The config file is a folder, which can't be read: the profiles are unreadable. */
+        unreadableProfiles?: boolean;
+        /** The workspace ID the server echoes in `x-databricks-org-id`. */
+        workspaceHeader?: string;
+    } = {},
+) {
     const t = tempDir();
-    const config = t.write(".databrickscfg", `[DEFAULT]\nhost = ${HOST}\ntoken = dapi-test\n`);
+    const config = unreadableProfiles
+        ? t.dir
+        : t.write(".databrickscfg", `[DEFAULT]\nhost = ${HOST}\ntoken = dapi-test\n${profiles}`);
+    // `devHost` is the YAML of dev's host, as written: a variable needs its quotes.
     t.write(
         "project/databricks.yml",
-        `bundle: {name: demo}\ntargets:\n  dev: {default: true, mode: development, workspace: {host: ${HOST}}}\n  prod: {mode: production, workspace: {host: ${HOST}}}\n${extraTargets}`,
+        `bundle: {name: demo}\ntargets:\n  dev: {${noDefault ? "" : "default: true, "}mode: development, workspace: {host: ${devHost}}}\n  prod: {mode: production, workspace: {host: ${HOST}}}\n${extraTargets}`,
     );
+    for (const [target, saved] of Object.entries(overrides)) {
+        t.write(
+            `project/.databricks/bundle/${target}/vscode.overrides.json`,
+            JSON.stringify(saved),
+        );
+    }
     const root = t.path("project");
     vscode.folders = [root];
     const kernel = fakeKernel({
         env: { DATABRICKS_CONFIG_FILE: config },
-        httpClient: new FakeHttpClient().on("GET", SCIM_ME, () => ({ body: { userName: "me" } })),
+        httpClient: new FakeHttpClient().on("GET", SCIM_ME, () =>
+            Promise.resolve(hold).then(() => ({
+                body: { userName: "me" },
+                ...(workspaceHeader === undefined
+                    ? {}
+                    : { headers: { "x-databricks-org-id": workspaceHeader } }),
+            })),
+        ),
         folders: new MutableState<readonly string[]>([root]),
     });
     kernel.runner.on(["bundle", "validate"], (args) => ({
@@ -271,13 +324,143 @@ async function bundleWindow(extraTargets = "") {
     const fake = fakeFeatureHost(kernel);
     registerFeatures([project], fake.host);
     kernel.start();
-    await when(kernel.connection.state, (s) => s.status === "connected");
-    await when(kernel.bundle.validated, (s) => s.status === "ready" && s.value.target === "dev");
+    if (hold === undefined) {
+        // Settled: connected, or signed out (a variable host, no target, or a sign-out).
+        await when(kernel.connection.state, (s) => s.status !== "connecting");
+        if (kernel.connection.state.value.status === "connected") {
+            await when(
+                kernel.bundle.validated,
+                (s) => s.status === "ready" && s.value.target === "dev",
+            );
+        }
+    } else {
+        await when(kernel.project.target, (target) => target === "dev");
+    }
     return { kernel, fake, root };
+}
+
+/** The workspace host a connection state is for, whatever its status. */
+function hostOf(state: ConnectionState): string | undefined {
+    switch (state.status) {
+        case "connected":
+            return state.connection.host;
+        case "signedOut":
+            return state.hint?.host;
+        default:
+            return state.host;
+    }
+}
+
+/** The tool refuses `target` with `message`, and does not select it. */
+async function refused(
+    kernel: { readonly project: { readonly target: { readonly value: string | undefined } } },
+    target: string,
+    message: string,
+) {
+    await expect(invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target })).rejects.toThrow(message);
+    expect(kernel.project.target.value).not.toBe(target);
 }
 
 describe("databricks_select_target", () => {
     beforeEach(() => vscode.reset());
+
+    const UNI = "https://u.databricks.com";
+    /** The refusal for a target on the unified host in workspace `to`, from the window's `from`. */
+    const anotherWorkspace = (target: string, to: string, from: string) =>
+        `The target "${target}" is in another workspace (${UNI} (workspace ${to})) than this window's (${UNI} (workspace ${from})).`;
+    /** A window on the unified host through a bare-host target saved for workspace 2. */
+    const BARE_SAVED_WS2 = {
+        profiles: UNIFIED_PROFILES,
+        devHost: UNI,
+        overrides: { dev: { authProfile: "ws2" } },
+    };
+    const unifiedCases: {
+        name: string;
+        targets?: string;
+        options: NonNullable<Parameters<typeof bundleWindow>[1]>;
+        target: string;
+        /** The refusal's text, when refused; a selected target has none. */
+        refusal?: string;
+    }[] = [
+        {
+            name: "refuses a ?o= workspace ID another one on the unified host, from a window saved for workspace 2",
+            targets: `  other: {mode: development, workspace: {host: ${UNI}/?o=3}}\n`,
+            options: BARE_SAVED_WS2,
+            target: "other",
+            refusal: anotherWorkspace("other", "3", "2"),
+        },
+        {
+            name: "refuses a ?w= workspace ID another one on the unified host, from a window saved for workspace 2",
+            targets: `  other: {mode: development, workspace: {host: ${UNI}/?w=3}}\n`,
+            options: BARE_SAVED_WS2,
+            target: "other",
+            refusal: anotherWorkspace("other", "3", "2"),
+        },
+        {
+            name: "refuses a bare-host target saved for workspace 2, from a window on workspace 3",
+            targets: `  bare: {mode: development, workspace: {host: ${UNI}}}\n`,
+            options: {
+                ...BARE_SAVED_WS2,
+                devHost: `${UNI}/?o=3`,
+                overrides: { bare: { authProfile: "ws2" } },
+            },
+            target: "bare",
+            refusal: anotherWorkspace("bare", "2", "3"),
+        },
+        {
+            name: "refuses a bare-host target saved for workspace 3, from a window on workspace 2",
+            targets: `  saved: {mode: development, workspace: {host: ${UNI}}}\n`,
+            options: {
+                ...BARE_SAVED_WS2,
+                devHost: `${UNI}/?o=2`,
+                overrides: { saved: { authProfile: "ws3" } },
+            },
+            target: "saved",
+            refusal: anotherWorkspace("saved", "3", "2"),
+        },
+        {
+            name: "refuses a workspace ID on the unified host, from a window whose profile has none: the window's ID is unknown",
+            targets: `  other: {mode: development, workspace: {host: ${UNI}/?o=3}}\n`,
+            options: { profiles: PLAIN_PROFILE, devHost: UNI },
+            target: "other",
+            refusal: `${UNI}, which serves several workspaces, and the workspace ID of this window's connection isn't known`,
+        },
+        {
+            name: "refuses a profile with no workspace ID, from a different profile with none: the target's ID is unknown",
+            targets: `  other: {mode: development, workspace: {profile: plain2}}\n`,
+            options: {
+                profiles: PLAIN_PROFILE + PLAIN2_PROFILE,
+                devHost: UNI,
+                overrides: { dev: { authProfile: "plain" } },
+            },
+            target: "other",
+            refusal: `${UNI}, which serves several workspaces, and the workspace ID of the target isn't known`,
+        },
+        {
+            name: "selects a target from the window's own profile, which has no workspace ID",
+            targets: `  same: {mode: development, workspace: {profile: plain}}\n`,
+            options: { profiles: PLAIN_PROFILE, devHost: UNI },
+            target: "same",
+        },
+        {
+            name: "selects a target that names the window's own workspace ID",
+            targets: `  same: {mode: development, workspace: {host: ${UNI}/?o=2}}\n`,
+            options: { profiles: UNIFIED_PROFILES, devHost: `${UNI}/?o=2` },
+            target: "same",
+        },
+        {
+            name: "refuses a workspace ID that the window's only profile doesn't cover",
+            targets: `  other: {mode: development, workspace: {host: ${UNI}/?o=3}}\n`,
+            options: { profiles: WS2_PROFILE, devHost: `${UNI}/?o=2` },
+            target: "other",
+            refusal: anotherWorkspace("other", "3", "2"),
+        },
+        {
+            name: "selects the window's own target again on a unified host whose IDs are unknown",
+            options: { profiles: PLAIN_PROFILE, devHost: UNI },
+            target: "dev",
+        },
+    ];
 
     it("selects the target, as the picker does, and answers with the state after it", async () => {
         const { kernel, fake } = await bundleWindow();
@@ -306,17 +489,284 @@ describe("databricks_select_target", () => {
         kernel.dispose();
     });
 
-    it("refuses a target in another workspace, which only the user may move the window to, and selects nothing", async () => {
-        const { kernel } = await bundleWindow(
-            "  elsewhere: {mode: development, workspace: {host: https://elsewhere.cloud.databricks.com}}\n",
+    it("refuses a target in another workspace that the user has no profile for, as the demo's other_workspace does, and selects nothing", async () => {
+        const { kernel, fake } = await bundleWindow(
+            `  other_workspace: {mode: development, workspace: {host: ${ELSEWHERE}}}\n`,
         );
 
+        await refused(
+            kernel,
+            "other_workspace",
+            `The target "other_workspace" is in another workspace (${ELSEWHERE}) than this window's (${HOST}).`,
+        );
+        // The window is still on its workspace: the refusal moved nothing.
+        expect(kernel.connection.connection?.host).toBe(HOST);
+        // The refusal is the tool's error, recorded as the call's.
+        expect(fake.invocations.map((i) => [i.success, i.errorCode])).toEqual([
+            [false, "ANOTHER_WORKSPACE"],
+        ]);
+        kernel.dispose();
+    });
+
+    it("refuses a target that names another workspace only by its profile, and selects nothing", async () => {
+        const { kernel } = await bundleWindow(
+            "  elsewhere: {mode: development, workspace: {profile: elsewhere}}\n",
+            { profiles: ELSEWHERE_PROFILE },
+        );
+
+        await refused(
+            kernel,
+            "elsewhere",
+            `The target "elsewhere" is in another workspace (${ELSEWHERE}) than this window's (${HOST}).`,
+        );
+        kernel.dispose();
+    });
+
+    it("selects a target whose profile names this window's workspace", async () => {
+        const { kernel } = await bundleWindow(
+            "  same: {mode: development, workspace: {profile: DEFAULT}}\n",
+        );
+
+        await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "same" });
+        expect(kernel.project.target.value).toBe("same");
+        kernel.dispose();
+    });
+
+    it("refuses a target whose profile isn't in the user's Databricks config, since the guard can't tell its workspace", async () => {
+        const { kernel } = await bundleWindow(
+            "  nowhere: {mode: development, workspace: {profile: missing}}\n",
+        );
+
+        await refused(
+            kernel,
+            "nowhere",
+            `The target "nowhere" names profile "missing", which isn't in the user's Databricks config, so the extension can't tell which workspace it is in.`,
+        );
+        kernel.dispose();
+    });
+
+    it("refuses a target that names a variable host when the window has no target, since the guard can't tell its workspace", async () => {
+        const { kernel } = await bundleWindow(
+            '  variable: {mode: development, workspace: {host: "${var.host}"}}\n',
+            { noDefault: true },
+        );
+        expect(kernel.project.target.value).toBeUndefined();
+
+        await refused(
+            kernel,
+            "variable",
+            `The target "variable" names its workspace with a variable (\${var.host}), so the extension can't tell which workspace it is in.`,
+        );
+        kernel.dispose();
+    });
+
+    it("refuses a target whose workspace.host is a variable, and says its workspace isn't known, not that it is another one", async () => {
+        const { kernel, fake } = await bundleWindow(
+            '  variable: {mode: development, workspace: {host: "${var.host}"}}\n',
+        );
+
+        await refused(
+            kernel,
+            "variable",
+            `The target "variable" names its workspace with a variable (\${var.host}), so the extension can't tell which workspace it is in.`,
+        );
+        expect(fake.invocations.map((i) => [i.success, i.errorCode])).toEqual([
+            [false, "UNKNOWN_WORKSPACE"],
+        ]);
+        kernel.dispose();
+    });
+
+    it("refuses a target whose workspace.profile is a variable, since the profile it names isn't known here", async () => {
+        const { kernel } = await bundleWindow(
+            '  dynamic: {mode: development, workspace: {profile: "${var.p}"}}\n',
+        );
+
+        await refused(
+            kernel,
+            "dynamic",
+            `The target "dynamic" names its profile with a variable (\${var.p}), so the extension can't tell which workspace it is in.`,
+        );
+        kernel.dispose();
+    });
+
+    it("compares a target with the window's workspace when the window's own target names it only by its profile", async () => {
+        const { kernel } = await bundleWindow(
+            `  same: {mode: development, workspace: {profile: DEFAULT}}\n  elsewhere: {mode: development, workspace: {host: ${ELSEWHERE}}}\n`,
+            { profiles: ELSEWHERE_PROFILE },
+        );
+
+        await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "same" });
         await expect(
             invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "elsewhere" }),
         ).rejects.toThrow(
-            `The target "elsewhere" is in another workspace (https://elsewhere.cloud.databricks.com) than this window's (${HOST}).`,
+            `The target "elsewhere" is in another workspace (${ELSEWHERE}) than this window's (${HOST}).`,
+        );
+        expect(kernel.project.target.value).toBe("same");
+        kernel.dispose();
+    });
+
+    it("refuses a target while the window's selected target names its workspace with a variable, and says the window's workspace isn't known", async () => {
+        const { kernel } = await bundleWindow("", { devHost: '"${var.host}"' });
+
+        await refused(
+            kernel,
+            "prod",
+            `The window's workspace isn't known: its selected target names its workspace with a variable (\${var.host}), so the extension can't tell whether "prod" is in it.`,
+        );
+        kernel.dispose();
+    });
+
+    it("selects a target in another workspace while no target is selected yet: the window has no workspace to move", async () => {
+        const { kernel } = await bundleWindow(
+            `  elsewhere: {mode: development, workspace: {host: ${ELSEWHERE}}}\n`,
+            { profiles: ELSEWHERE_PROFILE, noDefault: true },
+        );
+        expect(kernel.project.target.value).toBeUndefined();
+
+        await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "elsewhere" });
+        expect(kernel.project.target.value).toBe("elsewhere");
+        await when(kernel.connection.state, (s) => hostOf(s) === ELSEWHERE);
+        kernel.dispose();
+    });
+
+    for (const c of unifiedCases) {
+        it(c.name, async () => {
+            const { kernel } = await bundleWindow(c.targets, c.options);
+            if (c.refusal === undefined) {
+                await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: c.target });
+                expect(kernel.project.target.value).toBe(c.target);
+            } else {
+                await refused(kernel, c.target, c.refusal);
+            }
+            kernel.dispose();
+        });
+    }
+
+    it("refuses a target in another workspace while the user has signed out of the window's target, which still has its workspace", async () => {
+        const { kernel } = await bundleWindow(
+            `  elsewhere: {mode: development, workspace: {host: ${ELSEWHERE}}}\n`,
+            { overrides: { dev: { signedOut: true } } },
+        );
+        await when(kernel.connection.state, (s) => s.status === "signedOut");
+
+        await refused(
+            kernel,
+            "elsewhere",
+            `The target "elsewhere" is in another workspace (${ELSEWHERE}) than this window's (${HOST}).`,
+        );
+        kernel.dispose();
+    });
+
+    it("refuses an account-only profile's target from a window that reaches another workspace through its ?o=, since the profile names none", async () => {
+        // The window's ID comes from its target's ?o=, echoed by the server: the profile owns no ID.
+        const { kernel } = await bundleWindow(
+            "  staging: {mode: development, workspace: {profile: acct}}\n",
+            { profiles: ACCOUNT_PROFILE, devHost: `${UNI}/?o=3`, workspaceHeader: "3" },
+        );
+
+        await refused(
+            kernel,
+            "staging",
+            `The target "staging" is on ${UNI}, which serves several workspaces, and the workspace ID of the target isn't known`,
+        );
+        kernel.dispose();
+    });
+
+    it("selects a target on the window's own host when the profiles can't be read, since the host names its workspace", async () => {
+        const { kernel } = await bundleWindow(
+            `  same: {mode: development, workspace: {host: ${HOST}}}\n`,
+            { unreadableProfiles: true },
+        );
+
+        await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "same" });
+        expect(kernel.project.target.value).toBe("same");
+        kernel.dispose();
+    });
+
+    it("refuses a profile-only target when the profiles can't be read, since its profile can't be read", async () => {
+        const { kernel } = await bundleWindow(
+            "  named: {mode: development, workspace: {profile: DEFAULT}}\n",
+            { unreadableProfiles: true },
+        );
+
+        await refused(
+            kernel,
+            "named",
+            `The target "named" needs the profiles, which can't be read, so the extension can't tell which workspace it is in.`,
+        );
+        kernel.dispose();
+    });
+
+    it("selects a target in the window's own workspace once a connecting window settles there", async () => {
+        let release!: () => void;
+        const settled = new Promise<void>((resolve) => (release = resolve));
+        const { kernel } = await bundleWindow(
+            "  same: {mode: development, workspace: {profile: DEFAULT}}\n",
+            { hold: settled },
+        );
+
+        const selecting = invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "same" });
+        release();
+        await selecting;
+        expect(kernel.project.target.value).toBe("same");
+        kernel.dispose();
+    });
+
+    it("refuses a target in another workspace once a connecting window settles on its own", async () => {
+        let release!: () => void;
+        const settled = new Promise<void>((resolve) => (release = resolve));
+        const { kernel } = await bundleWindow(
+            `  elsewhere: {mode: development, workspace: {host: ${ELSEWHERE}}}\n`,
+            { hold: settled },
+        );
+
+        const selecting = invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "elsewhere" });
+        release();
+        await expect(selecting).rejects.toThrow(
+            `The target "elsewhere" is in another workspace (${ELSEWHERE}) than this window's (${HOST}).`,
         );
         expect(kernel.project.target.value).toBe("dev");
+        kernel.dispose();
+    });
+
+    it("cancels during the connecting wait, before the guard reads the profiles or the overrides", async () => {
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        const { kernel, fake } = await bundleWindow(
+            `  elsewhere: {mode: development, workspace: {host: ${ELSEWHERE}}}\n`,
+            { hold: held },
+        );
+        // The connection reads the profiles too, so only the reads made from the guard count.
+        const snapshot = kernel.connection.profiles.snapshot;
+        const settled = snapshot.settled.bind(snapshot);
+        const guardReads: string[] = [];
+        vi.spyOn(snapshot, "settled").mockImplementation(() => {
+            const stack = new Error().stack ?? "";
+            if (stack.includes("refuseAnotherWorkspace")) {
+                guardReads.push(stack);
+            }
+            return settled();
+        });
+        const overrides = vi.spyOn(kernel.project, "overridesOf");
+        const cancellation = new CancellationTokenSource();
+
+        const calling = invokeTool(
+            SELECT_BUNDLE_TARGET.tool.name,
+            { target: "elsewhere" },
+            cancellation,
+        );
+        // The guard is waiting for the window to settle by now.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        cancellation.cancel();
+
+        await expect(calling).rejects.toThrow();
+        expect(fake.invocations.map((i) => [i.success, i.errorCode])).toEqual([
+            [false, "CANCELLED"],
+        ]);
+        expect(guardReads).toEqual([]);
+        expect(overrides).not.toHaveBeenCalled();
+        expect(kernel.project.target.value).toBe("dev");
+        release();
         kernel.dispose();
     });
 
@@ -350,6 +800,64 @@ describe("databricks_select_target", () => {
         expect(text).not.toContain(SESSION_TOKEN);
         // The guard wasn't checking when it answered, so the answer doesn't ask the model to check again.
         expect(text).toMatch(/^Selected\. The Databricks extension's state now:/);
+        kernel.dispose();
+    });
+
+    it("selects a target in another workspace in a session window: the session keeps its workspace, so nothing moves", async () => {
+        const t = tempDir();
+        // A profile for the other workspace exists, so only the session's identity keeps the window in place.
+        const config = t.write(".databrickscfg", ELSEWHERE_PROFILE);
+        t.write(
+            "databricks.yml",
+            `bundle: {name: demo}\ntargets:\n  dev: {default: true, mode: development, workspace: {host: ${SESSION_HOST}}}\n  elsewhere: {mode: development, workspace: {host: ${ELSEWHERE}}}\n`,
+        );
+        vscode.folders = [t.dir];
+        const kernel = fakeKernel({
+            host: SERVERLESS_SESSION,
+            env: { ...SERVERLESS_SESSION_ENV, DATABRICKS_CONFIG_FILE: config },
+            httpClient: new FakeHttpClient().on("GET", SCIM_ME, () => ({
+                body: { userName: "me" },
+            })),
+            folders: new MutableState<readonly string[]>([t.dir]),
+        });
+        registerFeatures([project], fakeFeatureHost(kernel).host);
+        kernel.start();
+        await when(kernel.project.target, (target) => target === "dev");
+        // Connected to the session's workspace: the window has a connection that selecting could move.
+        await when(kernel.connection.state, (s) => s.status === "connected");
+        const session = hostOf(kernel.connection.state.value);
+
+        await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "elsewhere" });
+        expect(kernel.project.target.value).toBe("elsewhere");
+        expect(hostOf(kernel.connection.state.value)).toBe(session);
+        kernel.dispose();
+    });
+
+    it("the picker selects a target in another workspace, which the tool refuses, and the window moves there", async () => {
+        const { kernel } = await bundleWindow(
+            `  elsewhere: {mode: development, workspace: {host: ${ELSEWHERE}}}\n`,
+            { profiles: ELSEWHERE_PROFILE },
+        );
+        vscode.pickFrom = (items) => items.find((i) => i.label === "elsewhere");
+
+        await vscode.commands.get(SELECT_TARGET)!();
+        expect(vscode.errors).toEqual([]);
+        expect(kernel.project.target.value).toBe("elsewhere");
+        await when(kernel.connection.state, (s) => hostOf(s) === ELSEWHERE);
+        kernel.dispose();
+    });
+
+    it("the picker selects a target that names another workspace only by its profile, and the window moves there", async () => {
+        const { kernel } = await bundleWindow(
+            "  elsewhere: {mode: development, workspace: {profile: elsewhere}}\n",
+            { profiles: ELSEWHERE_PROFILE },
+        );
+        vscode.pickFrom = (items) => items.find((i) => i.label === "elsewhere");
+
+        await vscode.commands.get(SELECT_TARGET)!();
+        expect(vscode.errors).toEqual([]);
+        expect(kernel.project.target.value).toBe("elsewhere");
+        await when(kernel.connection.state, (s) => hostOf(s) === ELSEWHERE);
         kernel.dispose();
     });
 

@@ -90,12 +90,27 @@ function setup() {
     };
 }
 
-/** A scoped action that greets the scope's value. */
-const scoped = (): ActionSpec<Context, typeof INPUT, string, "actionTestScope"> => ({
-    ...spec(),
-    scope: "actionTestScope",
-    run: async (input, { greeting, scope }) => `${greeting}, ${input.name}, in ${scope.name}`,
-});
+/** The greeting action, with an agent-only guard. */
+function guarded(
+    guard: NonNullable<ActionSpec<Context, typeof INPUT, string>["tool"]["guard"]>,
+): ReturnType<typeof spec> {
+    const action = spec();
+    return { ...action, tool: { ...action.tool, guard } };
+}
+
+/**
+ * A scoped action that greets the scope's value. Its tool drops the window's
+ * `guard` type: a guard is typed by the scope it runs in.
+ */
+const scoped = (): ActionSpec<Context, typeof INPUT, string, "actionTestScope"> => {
+    const { tool, ...action } = spec();
+    return {
+        ...action,
+        tool: { ...tool, guard: undefined },
+        scope: "actionTestScope",
+        run: async (input, { greeting, scope }) => `${greeting}, ${input.name}, in ${scope.name}`,
+    };
+};
 
 describe("ActionRegistry", () => {
     it("runs the action with its validated input and the context, and returns the tool's text", async () => {
@@ -286,5 +301,61 @@ describe("ActionRegistry", () => {
         registration.dispose();
         expect(t.registry.registered()).toEqual([other]);
         expect([...t.tools.keys()]).toEqual(["test_other_person"]);
+    });
+
+    it("runs a tool's guard before run, with the input and context run gets, and a refusal keeps run from running", async () => {
+        const t = setup();
+        const seen: unknown[] = [];
+        const action = guarded(async (input, context) => {
+            seen.push({ input, greeting: context.greeting, aborted: context.signal.aborted });
+            throw new UserFacingError("NOT_FOR_AGENTS", "The agent may not do that.");
+        });
+        t.registry.register(action, { greeting: "Hello" });
+
+        await expect(t.invoke({ name: "Ada" })).rejects.toThrow(/^The agent may not do that\.$/);
+        expect(seen).toEqual([{ input: { name: "Ada" }, greeting: "Hello", aborted: false }]);
+        expect(action.calls).toEqual([]);
+        expect(t.invocations[0]).toMatchObject({ success: false, errorCode: "NOT_FOR_AGENTS" });
+    });
+
+    it("runs the action after a guard that passes", async () => {
+        const t = setup();
+        const action = guarded(async () => {});
+        t.registry.register(action, { greeting: "Hello" });
+
+        await expect(t.invoke({ name: "Ada" })).resolves.toBe("Said: Hello, Ada");
+        expect(action.calls).toEqual([{ input: { name: "Ada" }, aborted: false }]);
+        expect(t.invocations[0]).toMatchObject({ success: true });
+    });
+
+    it("doesn't run the action when the call is cancelled during its guard, which may have waited", async () => {
+        const t = setup();
+        const controller = new AbortController();
+        const action = guarded(async () => {
+            controller.abort();
+        });
+        t.registry.register(action, { greeting: "Hello" });
+
+        await expect(t.invoke({ name: "Ada" }, controller.signal)).rejects.toBeInstanceOf(
+            CancelledError,
+        );
+        expect(action.calls).toEqual([]);
+        expect(t.invocations[0]).toMatchObject({ success: false, errorCode: "CANCELLED" });
+    });
+
+    it("never runs a guard for a command, which runs the action as before", async () => {
+        const t = setup();
+        let guardRuns = 0;
+        const action = guarded(async () => {
+            guardRuns++;
+            throw new UserFacingError("NOT_FOR_AGENTS", "The agent may not do that.");
+        });
+        t.registry.register(action, { greeting: "Hi" });
+
+        await expect(
+            t.registry.runForCommand(action, undefined, { name: "Ada" }, { greeting: "Hi" }),
+        ).resolves.toBe("Hi, Ada");
+        expect(guardRuns).toBe(0);
+        expect(action.calls).toEqual([{ input: { name: "Ada" }, aborted: false }]);
     });
 });

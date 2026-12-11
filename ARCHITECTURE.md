@@ -210,9 +210,11 @@ user ─► palette, menus ─► CommandRegistry ─► command binding ──�
   language model tools API. There the adapter registers no tools, so a
   feature that registers actions still registers everything else.
 - **One code path.** The policy is the registry's, not each tool's, as
-  `CommandRegistry` applies one policy to commands. VS Code doesn't check a
-  model's input against a tool's schema, and runs a tool whose `when` is
-  false if another extension calls it, so the registry checks both itself.
+  `CommandRegistry` applies one policy to commands. The one exception is an
+  agent-only policy, a tool's `guard`, which only a tool call runs. VS Code
+  doesn't check a model's input against a tool's schema, and runs a tool
+  whose `when` is false if another extension calls it, so the registry checks
+  both itself.
 - **Two registries, one policy each.** `CommandRegistry` is the policy for
   what a person runs: the scope check, the error notification and
   `commandExecution`. `ActionRegistry` is the policy for an action, however
@@ -225,9 +227,14 @@ user ─► palette, menus ─► CommandRegistry ─► command binding ──�
   action through `ActionRegistry.runForCommand`, with the same validation
   and `run` as the tool. Select bundle target is one: its command keeps the
   picker, and `features/project/actions.test.ts` checks that the command and
-  the tool make the same change and the same CLI calls. Its tool refuses a
-  target in another workspace, which the picker offers: a bundle's YAML can
-  name any host, so moving the window there is the user's choice.
+  the tool make the same change and the same CLI calls. The picker offers every
+  target. The tool doesn't move the window to another workspace: its `guard`
+  refuses a target that names another workspace than the window's, or whose
+  workspace it can't tell, and the user can select such a target in the picker.
+  In a remote session window the window stays on the session's workspace, so the
+  guard allows any target. A `guard` is where an agent-only policy goes: the
+  registry runs it for a tool call, after the scope resolves and before `run`,
+  and never for a command.
 - **No UI in an action.** Its module loads no `vscode` at runtime, even
   through another module, so the command that does the same thing, and later an MCP server
   for Cursor (which doesn't implement the language model tools API), can be
