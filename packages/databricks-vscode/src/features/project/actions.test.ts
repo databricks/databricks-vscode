@@ -6,18 +6,28 @@ import type { Compute } from "../../kernel/compute/effectiveCompute";
 import type { Connection, ConnectionState } from "../../kernel/connection/ConnectionService";
 import { registerFeatures } from "../../kernel/feature";
 import type { HostCapabilities } from "../../kernel/host/capabilities";
-import { when } from "../../platform/reactive";
-import type { Project } from "../../kernel/project/ProjectService";
+import { SELECT_TARGET } from "../../kernel/project/commands";
+import { MutableState, when } from "../../platform/reactive";
+import { PROJECT_TARGETS, type Project } from "../../kernel/project/ProjectService";
 import type { TargetAccessState } from "../../kernel/project/TargetGuard";
 import { fakeFeatureHost, fakeKernel, invokeTool } from "../../test-support/fakes";
+import { FakeHttpClient, SCIM_ME } from "../../test-support/fakeHttp";
 import { evaluateWhen } from "../../test-support/whenClause";
 import {
     SERVERLESS_CLUSTER_ID,
     SERVERLESS_SESSION,
+    SESSION_HOST,
     SESSION_TOKEN,
 } from "../../test-support/sessionEnv";
+import { useTempDirs } from "../../test-support/tempDir";
 import { host as vscode } from "../../test-support/vscode";
-import { GET_PROJECT_STATE, projectState, type ProjectState, VIEWS } from "./actions";
+import {
+    GET_PROJECT_STATE,
+    projectState,
+    SELECT_BUNDLE_TARGET,
+    type ProjectState,
+    VIEWS,
+} from "./actions";
 import { project } from "./index";
 
 const HOST = "https://a.cloud.databricks.com";
@@ -224,6 +234,168 @@ describe("projectState", () => {
                 }),
             ).connection,
         ).toEqual({ status: "error", host: HOST, error: "Token expired." });
+    });
+});
+
+const tempDir = useTempDirs();
+
+/**
+ * A signed-in window on a bundle with a development and a production target
+ * in one workspace, the kernel started, dev selected and validated. The fake
+ * CLI answers validate for either target.
+ */
+async function bundleWindow(extraTargets = "") {
+    const t = tempDir();
+    const config = t.write(".databrickscfg", `[DEFAULT]\nhost = ${HOST}\ntoken = dapi-test\n`);
+    t.write(
+        "project/databricks.yml",
+        `bundle: {name: demo}\ntargets:\n  dev: {default: true, mode: development, workspace: {host: ${HOST}}}\n  prod: {mode: production, workspace: {host: ${HOST}}}\n${extraTargets}`,
+    );
+    const root = t.path("project");
+    vscode.folders = [root];
+    const kernel = fakeKernel({
+        env: { DATABRICKS_CONFIG_FILE: config },
+        httpClient: new FakeHttpClient().on("GET", SCIM_ME, () => ({ body: { userName: "me" } })),
+        folders: new MutableState<readonly string[]>([root]),
+    });
+    kernel.runner.on(["bundle", "validate"], (args) => ({
+        stdout: JSON.stringify({
+            bundle: {
+                name: "demo",
+                target: args[3],
+                mode: { dev: "development", prod: "production" }[args[3]!],
+            },
+            workspace: { file_path: `/Workspace/Users/me/.bundle/demo/${args[3]}/files` },
+        }),
+    }));
+    const fake = fakeFeatureHost(kernel);
+    registerFeatures([project], fake.host);
+    kernel.start();
+    await when(kernel.connection.state, (s) => s.status === "connected");
+    await when(kernel.bundle.validated, (s) => s.status === "ready" && s.value.target === "dev");
+    return { kernel, fake, root };
+}
+
+describe("databricks_select_target", () => {
+    beforeEach(() => vscode.reset());
+
+    it("selects the target, as the picker does, and answers with the state after it", async () => {
+        const { kernel, fake } = await bundleWindow();
+
+        const state = parsed(
+            (await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "prod" })).replace(
+                /^Selected\. /,
+                "",
+            ),
+        );
+        expect(kernel.project.target.value).toBe("prod");
+        expect(state.project?.target).toMatchObject({ name: "prod", mode: "production" });
+        expect(fake.invocations.map((i) => [i.tool, i.success])).toEqual([
+            ["databricks_select_target", true],
+        ]);
+        kernel.dispose();
+    });
+
+    it("answers a target the bundle doesn't have with the ones it has, and selects nothing", async () => {
+        const { kernel } = await bundleWindow();
+
+        await expect(
+            invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "staging" }),
+        ).rejects.toThrow('The bundle has no target "staging". Its targets are dev, prod.');
+        expect(kernel.project.target.value).toBe("dev");
+        kernel.dispose();
+    });
+
+    it("refuses a target in another workspace, which only the user may move the window to, and selects nothing", async () => {
+        const { kernel } = await bundleWindow(
+            "  elsewhere: {mode: development, workspace: {host: https://elsewhere.cloud.databricks.com}}\n",
+        );
+
+        await expect(
+            invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "elsewhere" }),
+        ).rejects.toThrow(
+            `The target "elsewhere" is in another workspace (https://elsewhere.cloud.databricks.com) than this window's (${HOST}).`,
+        );
+        expect(kernel.project.target.value).toBe("dev");
+        kernel.dispose();
+    });
+
+    it("says when the target guard hasn't decided yet, so the model checks again before suggesting bundle commands", () => {
+        const state = projectState(kernelWith({ target: "prod" }));
+        expect(SELECT_BUNDLE_TARGET.tool.result({ state, checking: true })).toMatch(
+            /^Selected\. Whether bundle commands may run for this target is still being checked/,
+        );
+        expect(SELECT_BUNDLE_TARGET.tool.result({ state, checking: false })).toMatch(
+            /^Selected\. The Databricks extension's state now:/,
+        );
+    });
+
+    it("selects a target in a session window too, as the picker does there, without the session's token in its answer", async () => {
+        const t = tempDir();
+        t.write(
+            "databricks.yml",
+            `bundle: {name: demo}\ntargets:\n  dev: {default: true, mode: development, workspace: {host: ${SESSION_HOST}}}\n  prod: {mode: production, workspace: {host: ${SESSION_HOST}}}\n`,
+        );
+        vscode.folders = [t.dir];
+        const kernel = fakeKernel({
+            host: SERVERLESS_SESSION,
+            folders: new MutableState<readonly string[]>([t.dir]),
+        });
+        registerFeatures([project], fakeFeatureHost(kernel).host);
+        kernel.project.start();
+        await when(kernel.project.target, (target) => target === "dev");
+
+        const text = await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "prod" });
+        expect(kernel.project.target.value).toBe("prod");
+        expect(text).not.toContain(SESSION_TOKEN);
+        // The guard wasn't checking when it answered, so the answer doesn't ask the model to check again.
+        expect(text).toMatch(/^Selected\. The Databricks extension's state now:/);
+        kernel.dispose();
+    });
+
+    it("answers without a project with the scope's error, as the command shows it", async () => {
+        const kernel = fakeKernel();
+        registerFeatures([project], fakeFeatureHost(kernel).host);
+
+        await expect(
+            invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "prod" }),
+        ).rejects.toThrow(/^Open a Databricks project first\./);
+    });
+
+    it("makes the same change, and the same CLI calls, from the command's picker and from the tool", async () => {
+        const outcome = async (w: Awaited<ReturnType<typeof bundleWindow>>) => {
+            await when(
+                w.kernel.bundle.validated,
+                (s) => s.status === "ready" && s.value.target === "prod",
+            );
+            return {
+                target: w.kernel.project.target.value,
+                saved: w.kernel.state.get(PROJECT_TARGETS)?.[w.root],
+                cli: w.kernel.runner.calls.map((c) => c.args),
+            };
+        };
+        const viaCommand = await bundleWindow();
+        vscode.pickFrom = (items) => items.find((i) => i.label === "prod");
+        await vscode.commands.get(SELECT_TARGET)!();
+        const commandOutcome = await outcome(viaCommand);
+        viaCommand.kernel.dispose();
+
+        vscode.reset();
+        const viaTool = await bundleWindow();
+        await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "prod" });
+        const toolOutcome = await outcome(viaTool);
+        viaTool.kernel.dispose();
+
+        expect(commandOutcome.target).toBe("prod");
+        expect(commandOutcome.saved).toBe("prod");
+        expect(commandOutcome.cli).toContainEqual(
+            expect.arrayContaining(["validate", "--target", "prod"]),
+        );
+        expect(toolOutcome).toEqual(commandOutcome);
+        // Each exposure is counted as itself.
+        expect(viaCommand.fake.executions.map((e) => e.command)).toContain(SELECT_TARGET);
+        expect(viaCommand.fake.invocations).toEqual([]);
+        expect(viaTool.fake.invocations.map((i) => i.tool)).toEqual(["databricks_select_target"]);
     });
 });
 

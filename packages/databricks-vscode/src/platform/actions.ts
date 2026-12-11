@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { ScopeName, Scopes } from "./commands";
 import { CancelledError, isCancellation, UserFacingError } from "./errors";
 import type { Disposable } from "./event";
 import type { Logger } from "./log";
@@ -14,12 +15,19 @@ import type { Logger } from "./log";
  * (`ActionContext` in `kernel/feature.ts`). A spec has no UI and imports no
  * `vscode` (`.dependency-cruiser.cjs`, `test/contract/tools.test.ts`).
  */
-export interface ActionSpec<C, I extends z.ZodObject, R> {
+export interface ActionSpec<C, I extends z.ZodObject, R, S extends ScopeName = "window"> {
     /**
      * Its command's ID once it has one, so adding the command keeps it; the
      * key of its `Feature.session` entry.
      */
     readonly id: string;
+    /**
+     * What it needs, as a command's scope: `connection` (signed in) or
+     * `project` (a bundle project open). `run` gets the scope's value. A tool
+     * call without it answers with the scope's error and its remedy, as the
+     * command shows them.
+     */
+    readonly scope?: S;
     /**
      * A flat object. It is validated here before `run`, since VS Code doesn't
      * check a model's input against the tool's `inputSchema`, and the
@@ -27,11 +35,11 @@ export interface ActionSpec<C, I extends z.ZodObject, R> {
      */
     readonly input: I;
     /** The work, with no UI: no prompts, notifications or progress. */
-    run(input: z.output<I>, context: C & RunContext): Promise<R>;
+    run(input: z.output<I>, context: C & RunContext<S>): Promise<R>;
     readonly tool: ToolExposure<R>;
 }
 
-interface RunContext {
+interface RunContext<S extends ScopeName> {
     /**
      * Aborted when the chat request is cancelled. An action that can stop
      * part-way checks it; one that can't, such as a single state change,
@@ -39,7 +47,18 @@ interface RunContext {
      * action whose call was cancelled already.
      */
     readonly signal: AbortSignal;
+    /** The scope's value: the connection or the project; undefined in window scope. */
+    readonly scope: Scopes[S];
 }
+
+/** Where scope values come from: `CommandRegistry`, which defines the scopes. */
+export interface ScopeResolver {
+    /** The scope's value; throws the scope's `UserFacingError` when there is none. */
+    resolveScope(scope: Exclude<ScopeName, "window">): unknown;
+}
+
+/** Any action, whatever its input, result and scope. */
+type AnyActionSpec<C> = ActionSpec<C, z.ZodObject, unknown, ScopeName>;
 
 /** The action as a language model tool. `package.json` contributes the same metadata. */
 interface ToolExposure<R> {
@@ -89,17 +108,19 @@ export const TOOL_RESULT_LIMIT = 8_000;
 /**
  * Registers every action the extension exposes. When a tool runs, it
  * refuses an action its feature declares unavailable here, validates the
- * input, runs the action, caps the result, turns errors into text the model
- * can act on without showing a notification, and records `toolInvocation`
- * telemetry. It is to actions what `CommandRegistry` is to commands.
+ * input, resolves the scope, runs the action, caps the result, turns errors
+ * into text the model can act on without showing a notification, and records
+ * `toolInvocation` telemetry. It is to actions what `CommandRegistry` is to
+ * commands. An action's command runs the same steps through `runForCommand`.
  */
 export class ActionRegistry<C> {
     private readonly ids = new Set<string>();
     private readonly toolNames = new Set<string>();
-    private readonly specs: ActionSpec<C, z.ZodObject, unknown>[] = [];
+    private readonly specs: AnyActionSpec<C>[] = [];
 
     constructor(
         private readonly tools: LanguageModelToolHost,
+        private readonly scopes: ScopeResolver,
         private readonly onInvoked: (e: ToolInvocation) => void,
         private readonly log: Logger,
         private readonly now: () => number = () => performance.now(),
@@ -109,8 +130,8 @@ export class ActionRegistry<C> {
      * `refusal`, when set, is the error every call gets instead of running:
      * a session window's answer for an action unavailable there.
      */
-    register<I extends z.ZodObject, R>(
-        spec: ActionSpec<C, I, R>,
+    register<I extends z.ZodObject, R, S extends ScopeName>(
+        spec: ActionSpec<C, I, R, S>,
         context: C,
         refusal?: () => UserFacingError,
     ): Disposable {
@@ -118,8 +139,8 @@ export class ActionRegistry<C> {
         if (this.ids.has(spec.id) || this.toolNames.has(name)) {
             throw new Error(`Action ${spec.id} (${name}) is already registered`);
         }
-        // Stored without its own input and result types, which `invoke` keeps.
-        const entry = spec as unknown as ActionSpec<C, z.ZodObject, unknown>;
+        // Stored without its own input, result and scope types, which `invoke` keeps.
+        const entry = spec as unknown as AnyActionSpec<C>;
         this.ids.add(spec.id);
         this.toolNames.add(name);
         this.specs.push(entry);
@@ -143,12 +164,28 @@ export class ActionRegistry<C> {
     }
 
     /** The specs registered so far; the tools contract test reads them. */
-    registered(): readonly ActionSpec<C, z.ZodObject, unknown>[] {
+    registered(): readonly AnyActionSpec<C>[] {
         return [...this.specs];
     }
 
-    private async invoke<I extends z.ZodObject, R>(
-        spec: ActionSpec<C, I, R>,
+    /**
+     * Runs an action for its command: the same validation and `run` as a
+     * tool call. `CommandRegistry` has resolved the scope already, and
+     * renders what this throws: input that isn't valid is a `UserFacingError`.
+     */
+    async runForCommand<I extends z.ZodObject, R, S extends ScopeName>(
+        spec: ActionSpec<C, I, R, S>,
+        scope: Scopes[S],
+        input: unknown,
+        context: C,
+    ): Promise<R> {
+        // Nothing cancels a command once its prompts are answered.
+        const signal = new AbortController().signal;
+        return await spec.run(parse(spec, input), { ...context, signal, scope });
+    }
+
+    private async invoke<I extends z.ZodObject, R, S extends ScopeName>(
+        spec: ActionSpec<C, I, R, S>,
         context: C,
         refusal: (() => UserFacingError) | undefined,
         input: unknown,
@@ -160,14 +197,18 @@ export class ActionRegistry<C> {
             if (refusal !== undefined) {
                 throw refusal();
             }
-            const parsed = spec.input.safeParse(input ?? {});
-            if (!parsed.success) {
-                throw new UserFacingError("INVALID_INPUT", invalidInput(parsed.error));
-            }
+            const parsed = parse(spec, input ?? {});
+            // A scoped action gets its scope's value, or resolveScope throws;
+            // a window action gets undefined, which is Scopes["window"].
+            const scope = (
+                spec.scope === undefined || spec.scope === "window"
+                    ? undefined
+                    : this.scopes.resolveScope(spec.scope)
+            ) as Scopes[S];
             if (signal.aborted) {
                 throw new CancelledError();
             }
-            return capped(spec.tool.result(await spec.run(parsed.data, { ...context, signal })));
+            return capped(spec.tool.result(await spec.run(parsed, { ...context, signal, scope })));
         } catch (e) {
             if (isCancellation(e)) {
                 errorCode = "CANCELLED";
@@ -187,6 +228,14 @@ export class ActionRegistry<C> {
     }
 }
 
+function parse<I extends z.ZodObject>(spec: { readonly input: I }, input: unknown): z.output<I> {
+    const parsed = spec.input.safeParse(input);
+    if (!parsed.success) {
+        throw new UserFacingError("INVALID_INPUT", invalidInput(parsed.error));
+    }
+    return parsed.data;
+}
+
 /** Each problem with the input, by field, so the model can call again with a fixed one. */
 function invalidInput(error: z.ZodError): string {
     const problems = error.issues.map(
@@ -197,13 +246,19 @@ function invalidInput(error: z.ZodError): string {
 
 /**
  * A `UserFacingError` says what is wrong and what to do, for people and models
- * alike. Any other error's message isn't written for either and may hold
- * internals, so the model only learns where the details are.
+ * alike; its actions are the buttons the user would get, such as "Sign in",
+ * so the model can tell the user what to do. Any other error's message isn't
+ * written for either and may hold internals, so the model only learns where
+ * the details are.
  */
 function forModel(error: unknown): string {
-    return error instanceof UserFacingError
+    if (!(error instanceof UserFacingError)) {
+        return "The tool failed unexpectedly. The details are in the extension's log.";
+    }
+    const remedies = error.actions.map((a) => `"${a.title}"`);
+    return remedies.length === 0
         ? error.userMessage
-        : "The tool failed unexpectedly. The details are in the extension's log.";
+        : `${error.userMessage} The Databricks extension offers the user: ${remedies.join(", ")}.`;
 }
 
 function capped(text: string): string {

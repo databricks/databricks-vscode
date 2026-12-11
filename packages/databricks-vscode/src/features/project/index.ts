@@ -4,10 +4,10 @@ import type { Feature } from "../../kernel/feature";
 import type { ProjectService } from "../../kernel/project/ProjectService";
 import { when } from "../../platform/reactive";
 import { setting } from "../../platform/settings";
-import { GET_PROJECT_STATE } from "./actions";
+import { GET_PROJECT_STATE, SELECT_BUNDLE_TARGET } from "./actions";
 import { LocalFolderSection, SELECT_PROJECT } from "./LocalFolderSection";
 import { selectActiveProjectFolder } from "./ProjectCommands";
-import { selectTarget } from "./TargetCommands";
+import { pickTarget } from "./TargetCommands";
 import { SELECT_TARGET, TargetSection } from "./TargetSection";
 import {
     BUNDLE_SUB_PROJECT_SEARCH,
@@ -54,8 +54,11 @@ export const project: Feature = {
                 ctx.telemetry.record(BUNDLE_SUB_PROJECTS, { count }),
             ),
         );
-        ctx.commands.register(SELECT_TARGET, (p) => selectTarget(p, service), { scope: "project" });
         ctx.actions.register(GET_PROJECT_STATE);
+        // The Project view's picker, and the databricks_select_target tool: one action.
+        ctx.actions.register(SELECT_BUNDLE_TARGET, {
+            command: { collect: (p) => pickTarget(p, service) },
+        });
         ctx.whileProjectSession((session) => {
             const host = () => ctx.kernel.connection.connection?.host;
             const { targetAccess } = ctx.kernel;

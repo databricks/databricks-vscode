@@ -10,6 +10,12 @@ import {
 } from "./actions";
 import { CancelledError, UserFacingError } from "./errors";
 
+declare module "./commands" {
+    interface Scopes {
+        actionTestScope: { readonly name: string };
+    }
+}
+
 interface Context {
     readonly greeting: string;
 }
@@ -47,11 +53,23 @@ function setup() {
     const invocations: ToolInvocation[] = [];
     const log = fakeLog();
     let clock = 0;
+    /** The scope's value; undefined: the scope's error, with a remedy, as CommandRegistry's scopes have. */
+    let scopeValue: { name: string } | undefined;
     const registry = new ActionRegistry<Context>(
         {
             registerTool: (name, tool) => {
                 tools.set(name, tool);
                 return { dispose: () => tools.delete(name) };
+            },
+        },
+        {
+            resolveScope: () => {
+                if (scopeValue === undefined) {
+                    throw new UserFacingError("NO_SCOPE", "Open the thing first.", {
+                        actions: [{ title: "Open thing", run: () => {} }],
+                    });
+                }
+                return scopeValue;
             },
         },
         (e) => invocations.push(e),
@@ -60,8 +78,24 @@ function setup() {
     );
     const invoke = (input: unknown, signal = new AbortController().signal) =>
         tools.get("test_greet_person")!.invoke(input, signal);
-    return { registry, tools, invocations, log, invoke };
+    return {
+        registry,
+        tools,
+        invocations,
+        log,
+        invoke,
+        setScope: (value: { name: string } | undefined) => {
+            scopeValue = value;
+        },
+    };
 }
+
+/** A scoped action that greets the scope's value. */
+const scoped = (): ActionSpec<Context, typeof INPUT, string, "actionTestScope"> => ({
+    ...spec(),
+    scope: "actionTestScope",
+    run: async (input, { greeting, scope }) => `${greeting}, ${input.name}, in ${scope.name}`,
+});
 
 describe("ActionRegistry", () => {
     it("runs the action with its validated input and the context, and returns the tool's text", async () => {
@@ -183,6 +217,38 @@ describe("ActionRegistry", () => {
             TOOL_RESULT_LIMIT + "\n[Cut: the full result has 16006 characters.]".length,
         );
         expect(text.endsWith("\n[Cut: the full result has 16006 characters.]")).toBe(true);
+    });
+
+    it("gives a scoped action the scope's value, and answers without it with the scope's error and remedy", async () => {
+        const t = setup();
+        t.registry.register(scoped(), { greeting: "Hello" });
+
+        await expect(t.invoke({ name: "Ada" })).rejects.toThrow(
+            /^Open the thing first\. The Databricks extension offers the user: "Open thing"\.$/,
+        );
+        expect(t.invocations[0]).toMatchObject({ success: false, errorCode: "NO_SCOPE" });
+        t.setScope({ name: "the lab" });
+        await expect(t.invoke({ name: "Ada" })).resolves.toBe("Said: Hello, Ada, in the lab");
+    });
+
+    it("runs an action for its command with the scope it was given, and rejects input that isn't valid", async () => {
+        const t = setup();
+        const action = scoped();
+        t.registry.register(action, { greeting: "Hi" });
+
+        await expect(
+            t.registry.runForCommand(
+                action,
+                { name: "the lab" },
+                { name: "Ada" },
+                { greeting: "Hi" },
+            ),
+        ).resolves.toBe("Hi, Ada, in the lab");
+        const invalid = t.registry.runForCommand(action, { name: "x" }, {}, { greeting: "Hi" });
+        await expect(invalid).rejects.toBeInstanceOf(UserFacingError);
+        await expect(invalid).rejects.toThrow(/^The input isn't valid: name: /);
+        // A command's run is counted by CommandRegistry, as commandExecution.
+        expect(t.invocations).toEqual([]);
     });
 
     it("refuses a second action with the same ID or tool name, and unregisters on dispose", () => {

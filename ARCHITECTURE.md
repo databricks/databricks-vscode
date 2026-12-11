@@ -194,9 +194,14 @@ the same way:
 
 ```text
 Copilot agent mode ─► vscode.lm ─► vscodeLanguageModelTools ─► ActionRegistry ─► action.run ─► kernel
-                                   (platform/workspace.ts)      │
+                                   (platform/workspace.ts)      │      ▲
+                                                                │      │ runForCommand: the same validation and run
+                                                                │      │
+user ─► palette, menus ─► CommandRegistry ─► command binding ───┼──────┘ (collect: the prompts)
+                                                                │
                                                                 ├ refuses what Feature.session makes unavailable here
                                                                 ├ validates the input against the spec's schema
+                                                                ├ resolves the scope, with CommandRegistry's scopes
                                                                 ├ caps the result, and turns errors into text for the model
                                                                 └ records toolInvocation telemetry
 ```
@@ -212,11 +217,25 @@ Copilot agent mode ─► vscode.lm ─► vscodeLanguageModelTools ─► Actio
   what a person runs: the scope check, the error notification and
   `commandExecution`. `ActionRegistry` is the policy for an action, however
   it is run. They share the session refusal (`kernel/feature.ts`) and are
-  otherwise separate: neither calls the other.
+  otherwise separate, except that `ActionRegistry` resolves an action's
+  scope with the scopes `CommandRegistry` defines, not a second set. An
+  action that is also a command goes through both
+  (`ctx.actions.register(spec, {command})`): the command is registered
+  through `CommandRegistry`, as every command is, and its handler runs the
+  action through `ActionRegistry.runForCommand`, with the same validation
+  and `run` as the tool. Select bundle target is one: its command keeps the
+  picker, and `features/project/actions.test.ts` checks that the command and
+  the tool make the same change and the same CLI calls. Its tool refuses a
+  target in another workspace, which the picker offers: a bundle's YAML can
+  name any host, so moving the window there is the user's choice.
 - **No UI in an action.** Its module loads no `vscode` at runtime, even
   through another module, so the command that does the same thing, and later an MCP server
   for Cursor (which doesn't implement the language model tools API), can be
-  exposures of the same action rather than second code paths.
+  exposures of the same action rather than second code paths. An action
+  exposed as both a command and a tool keeps its prompts in the command's
+  binding (`collect`). A confirmation, which no action needs yet, will be
+  data that each exposure renders: a modal for the command, a chat
+  confirmation for the tool.
 - **Results for a model.** A tool's result may go to a third party's model:
   a summary with no credentials or environment variables, capped in
   length. Workspace content in it (names, messages) is data, and the tool

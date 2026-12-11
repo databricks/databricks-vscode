@@ -4,7 +4,7 @@
 
 ### New
 
-- **AI agents can read the extension's state.** In GitHub Copilot's agent mode, the "Get Databricks project state" tool (`#databricksProjectState`) tells the agent which workspace, user and profile this window is signed in with, the bundle project and its target, and the compute code runs on, as the Connection and Project views show them. It also names the Workspace file system and Unity Catalog views when you can open them, so the agent can point you to them. It doesn't contact the workspace, and it never passes on tokens or other credentials.
+- **AI agents can read the extension's state.** In GitHub Copilot's agent mode, the "Get Databricks project state" tool (`#databricksProjectState`) tells the agent which workspace, user and profile this window is signed in with, the bundle project and its target, and the compute code runs on, as the Connection and Project views show them. It also names the Workspace file system and Unity Catalog views when you can open them, so the agent can point you to them. It doesn't contact the workspace, and it never passes on tokens or other credentials. The "Select Databricks bundle target" tool (`#databricksSelectTarget`) lets the agent select another target in the same workspace, as the Project view's picker does; deploying, running and syncing from the extension then use that target. You can turn either tool off in Copilot's tools picker.
 
 # Release: v3.3.0
 

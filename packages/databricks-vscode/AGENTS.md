@@ -115,7 +115,8 @@ obvious from the name:
   `vscode.overrides.json` (compute, etc.) and `vscode.bundlevars.json`
   (variable overrides, passed to the CLI as `BUNDLE_VAR_*` by `childEnv`).
 - `features/<name>/actions.ts`: what AI agents can run, as language model
-  tools; `features/project/actions.ts` has `databricks_get_project_state`.
+  tools; `features/project/actions.ts` has `databricks_get_project_state` and
+  `databricks_select_target`, the action of the target picker's command.
 - `kernel/bundle/BundleOperations.ts`: deploy, destroy and one-off sync run in
   a queue, one at a time; `bundle run` runs beside it.
 

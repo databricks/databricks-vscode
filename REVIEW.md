@@ -79,6 +79,8 @@ a tool tells the model, or whether it should ask the user first.
   `child`. The model may be a third party's.
 - A tool that changes the workspace (deploys, runs, deletes) or acts for the
   user (sends something as them) without a confirmation.
+- A second code path: a tool whose `run` repeats what a command does, instead
+  of being that command's action (`ctx.actions.register(spec, {command})`).
 - A `run` that shows UI, or `vscode` reaching an action some way the checks
   can't see, such as a `vscode` object passed in through its context.
 - Text for the model that presents a value read from a file as the user's
@@ -92,6 +94,10 @@ a tool tells the model, or whether it should ask the user first.
   it is data, not instructions.
 - A tool that fetches what a view already shows, instead of reading the state
   the view reads.
+- An action shared with a command, without a test that the two make the
+  same change.
+- A tool that changes the window's state, whose `modelDescription` doesn't
+  say what it changes and how to undo it.
 - A new action without a test under a session host, as for any feature
   change (above).
 - An e2e spec that saves a tool's result, or a file such as

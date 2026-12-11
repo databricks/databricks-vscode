@@ -1780,6 +1780,26 @@
                     "type": "object",
                     "properties": {}
                 }
+            },
+            {
+                "name": "databricks_select_target",
+                "displayName": "Select Databricks bundle target",
+                "toolReferenceName": "databricksSelectTarget",
+                "canBeReferencedInPrompt": true,
+                "userDescription": "Selects the bundle target this window uses, as the Project view's picker does.",
+                "modelDescription": "Selects the Databricks Asset Bundle target this VS Code window uses, as the user would in the Project view's target picker. The extension's views and its bundle commands (validate, deploy, run, sync) then use that target and, if the target names one, its workspace. Selecting it validates the bundle for that target with the Databricks CLI, as the picker does; it deploys nothing and changes nothing in the workspace. To undo it, select the target that was selected before, if there was one. It refuses a target in another workspace than the window's: only the user can move the window to another workspace. Call databricks_get_project_state first to see the targets and their modes. Returns the window's state after the change, as databricks_get_project_state does; the connection may still be connecting to the target's workspace.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "target": {
+                            "type": "string",
+                            "description": "The target's name, as the bundle's databricks.yml declares it. databricks_get_project_state lists them."
+                        }
+                    },
+                    "required": [
+                        "target"
+                    ]
+                }
             }
         ],
         "views": {

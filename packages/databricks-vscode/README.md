@@ -13,7 +13,7 @@ The extension is available from the [Visual Studio Marketplace](https://marketpl
 - **Unity Catalog and workspace files:** browse the catalogs, schemas and tables, and the files in your workspace.
 - **Databricks models in VS Code Chat:** sign in to Unity Gateway, then pick a Databricks model in Chat. This needs GitHub Copilot Chat, and it isn't available in Cursor or in a Databricks session window.
 - **AI tools:** install Databricks AI tools for your coding agents from the Models & AI tools view.
-- **Tools for GitHub Copilot's agent mode:** Copilot can read which workspace, profile, bundle target and compute this window uses, as the Connection and Project views show them. It isn't available in Cursor, which doesn't support VS Code's tools.
+- **Tools for GitHub Copilot's agent mode:** Copilot can read which workspace, profile, bundle target and compute this window uses, as the Connection and Project views show them, and select another bundle target in the same workspace. It isn't available in Cursor, which doesn't support VS Code's tools.
 - **Sync local code:** for a dev target, sync your local project with the workspace from the Project view.
 - **SSH tunnel:** connect your IDE to Databricks compute through an SSH tunnel.
 
