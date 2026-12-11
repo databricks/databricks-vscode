@@ -133,17 +133,11 @@ const GUARD_WAIT_MS = 5_000;
 /** How long the select-target guard waits for a connecting window to settle before it decides. */
 const CONNECTING_WAIT_MS = 5_000;
 
-/** The state after the change, and whether the target guard was still deciding when the tool answered. */
-interface Selected {
-    readonly state: ProjectState;
-    readonly checking: boolean;
-}
-
-export const SELECT_BUNDLE_TARGET: FeatureAction<typeof SELECT_INPUT, Selected, "project"> = {
+export const SELECT_BUNDLE_TARGET: FeatureAction<typeof SELECT_INPUT, void, "project"> = {
     id: SELECT_TARGET,
     scope: "project",
     input: SELECT_INPUT,
-    run: async ({ target }, { kernel, scope: project, signal }) => {
+    run: async ({ target }, { kernel, scope: project }) => {
         const names = project.config.targets.map((t) => t.name);
         const chosen = project.config.targets.find((t) => t.name === target);
         if (chosen === undefined) {
@@ -156,17 +150,6 @@ export const SELECT_BUNDLE_TARGET: FeatureAction<typeof SELECT_INPUT, Selected, 
         }
         // The picker and the tool both select here; only the tool's `guard` refuses another workspace.
         await kernel.project.selectTarget(target);
-        // In a session window the target guard decides, by reading files, whether bundle
-        // commands may run for the target: wait a little for it, so the answer says.
-        await when(
-            kernel.targetAccess,
-            (a) => a.status !== "checking",
-            AbortSignal.any([signal, AbortSignal.timeout(GUARD_WAIT_MS)]),
-        ).catch(() => undefined);
-        return {
-            state: projectState(kernel),
-            checking: kernel.targetAccess.value.status === "checking",
-        };
     },
     tool: {
         name: "databricks_select_target",
@@ -180,13 +163,26 @@ export const SELECT_BUNDLE_TARGET: FeatureAction<typeof SELECT_INPUT, Selected, 
         // The agent's policy, not the picker's: the user may move the window to another workspace.
         guard: ({ target }, { kernel, scope: project, signal }) =>
             refuseAnotherWorkspace(target, kernel, project, signal),
-        result: ({ state, checking }) =>
-            stateText(
+        // The answer, after the target guard's decision: in a session window the guard decides,
+        // by reading files, whether bundle commands may run for the target, so wait a little for
+        // it. Only the tool waits: the picker's command doesn't get the answer.
+        result: async (_, { kernel, signal }) => {
+            await when(
+                kernel.targetAccess,
+                (a) => a.status !== "checking",
+                AbortSignal.any([signal, AbortSignal.timeout(GUARD_WAIT_MS)]),
+            ).catch(() => undefined);
+            if (signal.aborted) {
+                throw new CancelledError();
+            }
+            const checking = kernel.targetAccess.value.status === "checking";
+            return stateText(
                 checking
                     ? "Selected. Whether bundle commands may run for this target is still being checked: call databricks_get_project_state again before suggesting any. The Databricks extension's state now:"
                     : "Selected. The Databricks extension's state now:",
-                state,
-            ),
+                projectState(kernel),
+            );
+        },
     },
 };
 

@@ -361,6 +361,29 @@ async function refused(
     expect(kernel.project.target.value).not.toBe(target);
 }
 
+/**
+ * A session window whose connection never settles, so its target guard stays
+ * `checking`. Both targets name the session's workspace.
+ */
+async function checkingSession() {
+    const t = tempDir();
+    t.write(
+        "databricks.yml",
+        `bundle: {name: demo}\ntargets:\n  dev: {default: true, mode: development, workspace: {host: ${SESSION_HOST}}}\n  same: {mode: development, workspace: {host: ${SESSION_HOST}}}\n`,
+    );
+    vscode.folders = [t.dir];
+    const kernel = fakeKernel({
+        host: SERVERLESS_SESSION,
+        env: { ...SERVERLESS_SESSION_ENV },
+        httpClient: new FakeHttpClient().on("GET", SCIM_ME, () => new Promise<never>(() => {})),
+        folders: new MutableState<readonly string[]>([t.dir]),
+    });
+    registerFeatures([project], fakeFeatureHost(kernel).host);
+    kernel.start();
+    await when(kernel.project.target, (target) => target === "dev");
+    return kernel;
+}
+
 describe("databricks_select_target", () => {
     beforeEach(() => vscode.reset());
 
@@ -770,38 +793,45 @@ describe("databricks_select_target", () => {
         kernel.dispose();
     });
 
-    it("says when the target guard hasn't decided yet, so the model checks again before suggesting bundle commands", () => {
-        const state = projectState(kernelWith({ target: "prod" }));
-        expect(SELECT_BUNDLE_TARGET.tool.result({ state, checking: true })).toMatch(
-            /^Selected\. Whether bundle commands may run for this target is still being checked/,
-        );
-        expect(SELECT_BUNDLE_TARGET.tool.result({ state, checking: false })).toMatch(
+    it("answers at once, without waiting, once the target guard has decided", async () => {
+        const context = {
+            kernel: kernelWith({ target: "prod" }),
+            scope: PROJECT,
+            signal: new AbortController().signal,
+        } as unknown as Parameters<typeof SELECT_BUNDLE_TARGET.tool.result>[1];
+
+        await expect(SELECT_BUNDLE_TARGET.tool.result(undefined, context)).resolves.toMatch(
             /^Selected\. The Databricks extension's state now:/,
         );
     });
 
-    it("selects a target in a session window too, as the picker does there, without the session's token in its answer", async () => {
-        const t = tempDir();
-        t.write(
-            "databricks.yml",
-            `bundle: {name: demo}\ntargets:\n  dev: {default: true, mode: development, workspace: {host: ${SESSION_HOST}}}\n  prod: {mode: production, workspace: {host: ${SESSION_HOST}}}\n`,
-        );
-        vscode.folders = [t.dir];
-        const kernel = fakeKernel({
-            host: SERVERLESS_SESSION,
-            folders: new MutableState<readonly string[]>([t.dir]),
-        });
-        registerFeatures([project], fakeFeatureHost(kernel).host);
-        kernel.project.start();
-        await when(kernel.project.target, (target) => target === "dev");
+    it("the picker's command resolves while a session's target guard is still checking: only the tool waits for the guard", async () => {
+        const kernel = await checkingSession();
+        vscode.pickFrom = (items) => items.find((i) => i.label === "same");
 
-        const text = await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "prod" });
-        expect(kernel.project.target.value).toBe("prod");
-        expect(text).not.toContain(SESSION_TOKEN);
-        // The guard wasn't checking when it answered, so the answer doesn't ask the model to check again.
-        expect(text).toMatch(/^Selected\. The Databricks extension's state now:/);
+        const command = vscode.commands.get(SELECT_TARGET) as () => Promise<unknown>;
+        const picked = command().then(() => "resolved");
+        const outcome = await Promise.race([
+            picked,
+            new Promise<string>((resolve) => setTimeout(() => resolve("waiting"), 1_000)),
+        ]);
+        expect(outcome).toBe("resolved");
+        expect(kernel.project.target.value).toBe("same");
         kernel.dispose();
     });
+
+    it("the tool waits for a session's target guard that is still checking, and answers that it is still being checked", async () => {
+        const kernel = await checkingSession();
+        const started = Date.now();
+
+        const text = await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "same" });
+        expect(Date.now() - started).toBeGreaterThanOrEqual(4_000);
+        expect(text).toMatch(
+            /^Selected\. Whether bundle commands may run for this target is still being checked/,
+        );
+        expect(text).not.toContain(SESSION_TOKEN);
+        kernel.dispose();
+    }, 15_000);
 
     it("selects a target in another workspace in a session window: the session keeps its workspace, so nothing moves", async () => {
         const t = tempDir();

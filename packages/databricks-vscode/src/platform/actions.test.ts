@@ -98,15 +98,26 @@ function guarded(
     return { ...action, tool: { ...action.tool, guard } };
 }
 
+/** The greeting action, with its tool's answer replaced. */
+function answered(
+    result: (
+        text: string,
+        context: Context & { readonly signal: AbortSignal },
+    ) => string | Promise<string>,
+): ReturnType<typeof spec> {
+    const action = spec();
+    return { ...action, tool: { ...action.tool, result } };
+}
+
 /**
  * A scoped action that greets the scope's value. Its tool drops the window's
- * `guard` type: a guard is typed by the scope it runs in.
+ * `guard` and `result` types: both are typed by the scope they run in.
  */
 const scoped = (): ActionSpec<Context, typeof INPUT, string, "actionTestScope"> => {
     const { tool, ...action } = spec();
     return {
         ...action,
-        tool: { ...tool, guard: undefined },
+        tool: { ...tool, guard: undefined, result: (text: string) => `Said: ${text}` },
         scope: "actionTestScope",
         run: async (input, { greeting, scope }) => `${greeting}, ${input.name}, in ${scope.name}`,
     };
@@ -340,6 +351,45 @@ describe("ActionRegistry", () => {
             CancelledError,
         );
         expect(action.calls).toEqual([]);
+        expect(t.invocations[0]).toMatchObject({ success: false, errorCode: "CANCELLED" });
+    });
+
+    it("awaits a tool's async answer with the call's context, so the answer can wait for what it reports", async () => {
+        const t = setup();
+        const controller = new AbortController();
+        const seen: { greeting: string; signal: AbortSignal }[] = [];
+        const action = answered(async (text, { greeting, signal }) => {
+            seen.push({ greeting, signal });
+            await Promise.resolve();
+            return `Answered ${text} as ${greeting}`;
+        });
+        t.registry.register(action, { greeting: "Hello" });
+
+        await expect(t.invoke({ name: "Ada" }, controller.signal)).resolves.toBe(
+            "Answered Hello, Ada as Hello",
+        );
+        expect(seen).toEqual([{ greeting: "Hello", signal: controller.signal }]);
+        expect(t.invocations[0]).toMatchObject({ success: true });
+    });
+
+    it("records a cancellation during an async answer as CANCELLED, after the action ran", async () => {
+        const t = setup();
+        const action = answered(
+            (_text, { signal }) =>
+                new Promise<string>((_resolve, reject) => {
+                    signal.addEventListener("abort", () => reject(new CancelledError()));
+                }),
+        );
+        t.registry.register(action, { greeting: "Hello" });
+        const controller = new AbortController();
+
+        const call = t.invoke({ name: "Ada" }, controller.signal);
+        // The action has run, and its answer is waiting.
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(action.calls).toHaveLength(1);
+        controller.abort();
+
+        await expect(call).rejects.toBeInstanceOf(CancelledError);
         expect(t.invocations[0]).toMatchObject({ success: false, errorCode: "CANCELLED" });
     });
 

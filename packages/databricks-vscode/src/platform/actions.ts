@@ -84,9 +84,12 @@ interface ToolExposure<R, I, X> {
     /**
      * The text the model gets: a summary, never credentials or environment
      * variables. The model may be a third party's, and workspace content
-     * (names, messages) can carry instructions, so return it as data.
+     * (names, messages) can carry instructions, so return it as data. It may
+     * wait for what it reports, with the call's context: the registry awaits it
+     * inside the call, so a cancellation or an error there is the call's. A
+     * command never gets it.
      */
-    result(value: R): string;
+    result(value: R, context: X): string | Promise<string>;
 }
 
 /** A registered tool, as `LanguageModelToolHost` sees it; VS Code types stay in the adapter. */
@@ -223,7 +226,8 @@ export class ActionRegistry<C> {
             if (signal.aborted) {
                 throw new CancelledError();
             }
-            return capped(spec.tool.result(await spec.run(parsed, runContext)));
+            const value = await spec.run(parsed, runContext);
+            return capped(await spec.tool.result(value, runContext));
         } catch (e) {
             if (isCancellation(e)) {
                 errorCode = "CANCELLED";
