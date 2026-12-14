@@ -44,6 +44,9 @@ export async function prepareSshEditor(paths: SshEditorPaths): Promise<string> {
               ? path.join(appData, "Code")
               : path.join(home, ".config", "Code");
     const settings = path.join(storageDir, "settings", "User");
+    // The editor's logs folder, which CI copies into the run's logs.
+    const logs = path.join(storageDir, "settings", "logs");
+    await fs.mkdir(logs, { recursive: true });
     await fs.mkdir(settings, { recursive: true });
     await fs.mkdir(settingsParent, { recursive: true });
     // Let the CLI update the actual test editor's settings through its normal path.
@@ -72,10 +75,24 @@ export async function prepareSshEditor(paths: SshEditorPaths): Promise<string> {
     } else {
         const quote = (arg: string) => `'${arg.replaceAll("'", "'\\''")}'`;
         const command = args.map(quote).join(" ");
+        const log = quote(path.join(logs, "ssh-ide-command.log"));
         // Development windows need an explicit folder URI; use a writable remote scratch directory.
+        // Each call and its exit status go to the run's logs, which CI uploads when the spec fails.
         await fs.writeFile(
             path.join(bin, "code"),
-            `#!/bin/sh\nif [ "$1" = "--remote" ]; then\nexec ${command} "$@" --folder-uri "vscode-remote://$2/tmp"\nfi\nexec ${command} "$@"\n`,
+            [
+                "#!/bin/sh",
+                `echo "$(date -u +%H:%M:%S) code $*" >> ${log}`,
+                'if [ "$1" = "--remote" ]; then',
+                `  ${command} "$@" --folder-uri "vscode-remote://$2/tmp" 2>> ${log}`,
+                "else",
+                `  ${command} "$@"`,
+                "fi",
+                "status=$?",
+                `echo "$(date -u +%H:%M:%S) exit $status" >> ${log}`,
+                "exit $status",
+                "",
+            ].join("\n"),
             { mode: 0o755 },
         );
     }
@@ -84,6 +101,9 @@ export async function prepareSshEditor(paths: SshEditorPaths): Promise<string> {
         bin,
         process.platform === "win32" ? "code.cmd" : "code",
     );
+    // The CLI's own log, at info: it names the editor command and arguments it launches.
+    process.env.DATABRICKS_LOG_FILE = path.join(logs, "databricks-cli.log");
+    process.env.DATABRICKS_LOG_LEVEL = "info";
     process.env.HOME = home;
     process.env.USERPROFILE = home;
     process.env.APPDATA = appData;
