@@ -77,14 +77,17 @@ export async function prepareSshEditor(paths: SshEditorPaths): Promise<string> {
         const command = args.map(quote).join(" ");
         const log = quote(path.join(logs, "ssh-ide-command.log"));
         // Development windows need an explicit folder URI; use a writable remote scratch directory.
-        // Each call and its exit status go to the run's logs, which CI uploads when the spec fails.
+        // Each call and its exit status, and a `--remote` call's output, go to the run's logs,
+        // which CI uploads when the spec fails.
         await fs.writeFile(
             path.join(bin, "code"),
             [
                 "#!/bin/sh",
                 `echo "$(date -u +%H:%M:%S) code $*" >> ${log}`,
                 'if [ "$1" = "--remote" ]; then',
-                `  ${command} "$@" --folder-uri "vscode-remote://$2/tmp" 2>> ${log}`,
+                // --verbose waits for the editor's main process and prints its log:
+                // whether it handed the window to the running test editor.
+                `  ${command} --verbose "$@" --folder-uri "vscode-remote://$2/tmp" >> ${log} 2>&1`,
                 "else",
                 `  ${command} "$@"`,
                 "fi",
