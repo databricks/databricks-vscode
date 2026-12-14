@@ -1,10 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { newPatCredentials } from "@databricks/sdk-auth/credentials";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { noFileSearch } from "../../platform/fileSearch";
 import { MutableState, when } from "../../platform/reactive";
 import { StateStore } from "../../platform/state";
+import { ApiClients } from "../connection/ApiClients";
 import { fakeCli, FakeProcessRunner } from "../../test-support/fakeCli";
+import { FakeHttpClient } from "../../test-support/fakeHttp";
+import { FakeWorkspaceFiles } from "../../test-support/fakeWorkspaceFiles";
 import { FakeFileEvents } from "../../test-support/fakeFiles";
 import { fakeLog, fakeMemento } from "../../test-support/fakes";
 import { useTempDirs } from "../../test-support/tempDir";
@@ -13,6 +17,7 @@ import type { Connection, ConnectionState } from "../connection/ConnectionServic
 import { ProjectService } from "../project/ProjectService";
 import { BundleLog, type BundleLogChannel } from "./BundleLog";
 import { BundleService } from "./BundleService";
+import { REMOTE_STATE_INTERVAL_MS } from "./RemoteStateWatch";
 
 const tempDir = useTempDirs();
 const FIXTURES = path.join(__dirname, "..", "cli", "commands", "fixtures", "bundle");
@@ -106,6 +111,8 @@ function setup(
         log: fakeLog(),
         bundleLog,
         debounceMs: 5,
+        files,
+        deployFilesSettleMs: 5,
     });
     const bundleCalls = () =>
         runner.argv.filter((a) => a[0] === "bundle").map((a) => a.slice(0, 2).join(" "));
@@ -694,5 +701,415 @@ describe("BundleService", () => {
         await s.start();
         s.connection.set(connected());
         await s.settleUntil(() => expect(s.channel.lines).toContain("Warning: unknown field: foo"));
+    });
+});
+
+describe("BundleService remote state checks", () => {
+    /** The `state_path` of the validate fixture. */
+    const STATE = "/Workspace/Users/e2e@example.com/.bundle/job_bundle/dev_test/state";
+    const LIST = "/api/2.0/workspace/list";
+
+    /** A connection whose workspace calls go to `http`, as a signed-in one's do. */
+    function connectedTo(http: FakeHttpClient): ConnectionState {
+        const connection = {
+            host: HOST,
+            profile: "DEFAULT",
+            authType: "pat",
+            userName: "e2e@example.com",
+            source: { kind: "onlyForHost", host: HOST },
+            api: new ApiClients({
+                host: HOST,
+                credentials: newPatCredentials("dapi-1"),
+                httpClient: http,
+            }),
+            child: { kind: "profile", host: HOST, profile: "DEFAULT", authType: "pat" },
+        } as unknown as Connection;
+        return { status: "connected", connection };
+    }
+
+    function setupWorkspace({ deployed = true } = {}) {
+        const http = new FakeHttpClient();
+        const files = new FakeWorkspaceFiles(http);
+        if (deployed) {
+            files.file(`${STATE}/resources.json`, "{}");
+        }
+        const s = setup();
+        const workspace = {
+            ...s,
+            http,
+            /** The local deploy files' watcher: `touch` reports a write of one. */
+            fileEvents: s.files,
+            files,
+            /** Moves the clock past the check interval, and past the one before. */
+            later: (n = 1) => vi.setSystemTime(Date.now() + n * REMOTE_STATE_INTERVAL_MS),
+            /** The workspace calls the checks made. */
+            lists: () => http.to(LIST).length,
+        };
+        return workspace;
+    }
+
+    /** Starts the target and waits for its validate and summary, which record the baseline. */
+    async function loaded(s: ReturnType<typeof setupWorkspace>) {
+        await s.start();
+        s.connection.set(connectedTo(s.http));
+        await s.settleUntil(() =>
+            expect(s.bundleCalls()).toEqual(["bundle validate", "bundle summary"]),
+        );
+    }
+
+    /**
+     * A refresh whose summary is held open while a deploy's files are reported:
+     * the summary's stamp is read before the report. `changed` says the deploy
+     * moved the remote state too. Resolves once the refresh has finished.
+     */
+    async function reportDuringSummary(s: ReturnType<typeof setupWorkspace>, changed: boolean) {
+        let blocking = false;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        s.runner.on(["bundle", "summary"], async () => {
+            if (blocking) {
+                await gate;
+            }
+            return { stdout: fixture("job.dev_test.summary.json") };
+        });
+        await loaded(s);
+        const listed = s.lists();
+        blocking = true;
+        const refreshing = s.service.refreshRemoteState({ forcePull: true });
+        // The summary's listing is served before the report, so its stamp predates the change.
+        await vi.waitFor(() => expect(s.lists()).toBe(listed + 1));
+        if (changed) {
+            s.files.file(`${STATE}/resources.json`, "{}");
+        }
+        s.fileEvents.touch(path.join(s.t.dir, ".databricks/bundle/dev_test/deployment.json"));
+        // Not `settle()`: it waits for the deployed state, which is loading until the summary ends.
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        blocking = false;
+        release();
+        await refreshing;
+        return listed;
+    }
+
+    /** A load, then a forced refresh: the folder's stamp is recorded as seen. */
+    async function loadedAndRecorded(s: ReturnType<typeof setupWorkspace>) {
+        await loaded(s);
+        await s.service.refreshRemoteState({ forcePull: true });
+    }
+
+    /**
+     * The summary the CLI prints for the job: from the cache, which only a
+     * `--force-pull` replaces, the job is `created` with no id until it's deployed.
+     */
+    function summaryOf(deployed: boolean): string {
+        const summary = JSON.parse(fixture("job.dev_test.summary.json"));
+        const job = summary.resources.jobs.vscode_integration_test;
+        if (deployed) {
+            job.id = "1";
+            delete job.modified_status;
+        }
+        return JSON.stringify(summary);
+    }
+
+    /**
+     * A validate held open while a deploy's files are reported. Its outcome is
+     * unchanged, so the CLI runs no summary; `changed` says the remote state moved too.
+     */
+    async function reportDuringValidate(s: ReturnType<typeof setupWorkspace>, changed: boolean) {
+        let blocking = false;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        s.runner.on(["bundle", "validate"], async () => {
+            if (blocking) {
+                await gate;
+            }
+            return { stdout: fixture("job.dev_test.validate.json") };
+        });
+        await loadedAndRecorded(s);
+        blocking = true;
+        s.service.validated.invalidate("test");
+        await vi.waitFor(() => expect(s.bundleCalls()).toHaveLength(5));
+        if (changed) {
+            s.files.file(`${STATE}/resources.json`, "{}");
+        }
+        s.fileEvents.touch(path.join(s.t.dir, ".databricks/bundle/dev_test/deployment.json"));
+        // Not `settle()`: it waits for the validated state, which is loading until the validate ends.
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        blocking = false;
+        release();
+    }
+
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(1_700_000_000_000);
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("the first summary records nothing, so the first check pulls once, with a summary alone", async () => {
+        const s = setupWorkspace();
+        await loaded(s);
+        const summaries = () =>
+            s.runner.argv.filter((a) => a[0] === "bundle" && a[1] === "summary");
+        // A plain load: the CLI's cache, and no stamp recorded.
+        expect(summaries().at(-1)).not.toContain("--force-pull");
+
+        // Nothing is recorded, so the first check pulls, without validating again.
+        s.later();
+        await s.service.checkRemoteState();
+        await s.settleUntil(() =>
+            expect(s.bundleCalls()).toEqual([
+                "bundle validate",
+                "bundle summary",
+                "bundle summary",
+            ]),
+        );
+        expect(summaries().at(-1)).toContain("--force-pull");
+
+        // The pull recorded the folder: unchanged, nothing refreshes.
+        s.later(2);
+        await s.service.checkRemoteState();
+        await s.settle();
+        expect(s.bundleCalls()).toHaveLength(3);
+
+        // A deploy elsewhere: the next check pulls again.
+        s.files.file(`${STATE}/resources.json`, "{}");
+        s.later(3);
+        await s.service.checkRemoteState();
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(4));
+        expect(summaries().at(-1)).toContain("--force-pull");
+    });
+
+    it("records a listing that lands after the grace time, so an unchanged folder refreshes nothing", async () => {
+        const s = setupWorkspace();
+        await loaded(s);
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        s.http.on("GET", LIST, async () => {
+            await gate;
+            return {
+                body: {
+                    objects: [
+                        {
+                            path: `${STATE}/resources.json`,
+                            object_type: "FILE",
+                            object_id: 1,
+                            modified_at: 1_700_000_000_500,
+                        },
+                    ],
+                },
+            };
+        });
+        // A forced refresh, whose listing hangs past the grace time.
+        const refreshing = s.service.refreshRemoteState({ forcePull: true });
+        await vi.waitFor(() => expect(s.bundleCalls()).toHaveLength(4));
+        // The CLI has finished and the listing still hangs: the load is ready, and nothing is recorded yet.
+        await vi.waitFor(() => expect(s.service.deployed.value.status).toBe("ready"), {
+            timeout: 4_000,
+        });
+        release();
+        await refreshing;
+        await s.settle();
+        s.later();
+        await s.service.checkRemoteState();
+        await s.settle();
+        expect(s.bundleCalls()).toHaveLength(4);
+    });
+
+    it("checks a target switched back to once its summary settles, so a deploy made meanwhile shows", async () => {
+        const s = setupWorkspace();
+        // dev_test2 has its own state folder, as a target does.
+        const STATE2 = STATE.replace("/dev_test/", "/dev_test2/");
+        s.runner.on(["bundle", "validate"], (args: string[]) => {
+            const config = JSON.parse(fixture("job.dev_test.validate.json"));
+            if (args.includes("dev_test2")) {
+                config.workspace.state_path = STATE2;
+            }
+            return { stdout: JSON.stringify(config) };
+        });
+        await loadedAndRecorded(s);
+        await s.project.selectTarget("dev_test2");
+        // dev_test2 has no recorded stamp, so its check pulls once.
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(7));
+        // A deploy to dev_test while it isn't selected.
+        s.files.file(`${STATE}/resources.json`, "{}");
+        await s.project.selectTarget("dev_test");
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(10));
+        const summaries = s.runner.argv.filter((a) => a[0] === "bundle" && a[1] === "summary");
+        // The switch back shows the cache; the check after it pulls.
+        expect(summaries.at(-2)).not.toContain("--force-pull");
+        expect(summaries.at(-1)).toContain("--force-pull");
+    });
+
+    it("a plain summary after a deploy elsewhere leaves a refresh pending, which a check runs with --force-pull", async () => {
+        const s = setupWorkspace();
+        // The CLI's cache: a plain summary shows it, and only --force-pull reads the remote state.
+        let remoteDeployed = false;
+        let cacheDeployed = false;
+        let validateOutput = fixture("job.dev_test.validate.json");
+        s.runner.on(["bundle", "summary"], (args: string[]) => {
+            if (args.includes("--force-pull")) {
+                cacheDeployed = remoteDeployed;
+            }
+            return { stdout: summaryOf(cacheDeployed) };
+        });
+        s.runner.on(["bundle", "validate"], () => ({ stdout: validateOutput }));
+        await loadedAndRecorded(s);
+
+        // A deploy elsewhere; the validate output changes too, so the next summary is a plain one.
+        remoteDeployed = true;
+        s.files.file(`${STATE}/resources.json`, "{}");
+        validateOutput = JSON.stringify({ ...JSON.parse(validateOutput), changed: true });
+        s.service.validated.invalidate("test");
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(6));
+        const job = () =>
+            s.service.deployed.latest?.summary.resources?.jobs?.vscode_integration_test;
+        expect(job()?.id).toBeUndefined();
+
+        s.later();
+        await s.service.checkRemoteState();
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(7));
+        expect(job()?.id).toBe("1");
+    });
+    it("refreshes when a folder that didn't exist is created by a deploy elsewhere", async () => {
+        const s = setupWorkspace({ deployed: false });
+        await loadedAndRecorded(s);
+        s.files.file(`${STATE}/resources.json`, "{}");
+        s.later();
+        await s.service.checkRemoteState();
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(5));
+    });
+    it("is silent when the folder can't be read: no CLI call, no error", async () => {
+        const s = setupWorkspace();
+        await loaded(s);
+        s.http.on("GET", LIST, {
+            status: 403,
+            body: { error_code: "PERMISSION_DENIED", message: "Permission denied" },
+        });
+        s.files.file(`${STATE}/resources.json`, "{}");
+        s.later();
+        await expect(s.service.checkRemoteState()).resolves.toBeUndefined();
+        await s.settle();
+        expect(s.bundleCalls()).toEqual(["bundle validate", "bundle summary"]);
+        expect(s.channel.lines.filter((l) => l.startsWith("error:"))).toEqual([]);
+    });
+
+    it("leaves deployed ready while a listing hangs, once the grace time has passed", async () => {
+        const s = setupWorkspace();
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        await loaded(s);
+        s.http.on("GET", LIST, async () => {
+            await gate;
+            return {
+                status: 404,
+                body: { error_code: "RESOURCE_DOES_NOT_EXIST", message: "gone" },
+            };
+        });
+        const refreshing = s.service.refreshRemoteState({ forcePull: true });
+        await vi.waitFor(() => expect(s.bundleCalls()).toHaveLength(4));
+        // The CLI has finished and the listing still hangs: deployed doesn't wait for it.
+        await vi.waitFor(() => expect(s.service.deployed.value.status).toBe("ready"), {
+            timeout: 4_000,
+        });
+        release();
+        await refreshing;
+    });
+    it("sees a deploy elsewhere through the target's files, without a focus change", async () => {
+        const s = setupWorkspace();
+        await loadedAndRecorded(s);
+        s.files.file(`${STATE}/resources.json`, "{}");
+        s.fileEvents.touch(path.join(s.t.dir, ".databricks/bundle/dev_test/deployment.json"));
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(5));
+    });
+    it("a deploy on this machine writes its files, and causes no extra refresh", async () => {
+        const s = setupWorkspace();
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        const deployment = path.join(s.t.dir, ".databricks/bundle/dev_test/deployment.json");
+        const resources = path.join(s.t.dir, ".databricks/bundle/dev_test/resources.json");
+        s.runner.on(["bundle", "deploy"], async () => {
+            s.files.file(`${STATE}/resources.json`, "{}");
+            s.fileEvents.touch(deployment);
+            s.fileEvents.touch(resources);
+            await gate;
+            return {};
+        });
+        await loaded(s);
+
+        const deploying = s.service.operations.deploy();
+        await vi.waitFor(() => expect(s.bundleCalls()).toContain("bundle deploy"));
+        // The files' settle time passes while the deploy runs.
+        await s.settle();
+        release();
+        await deploying;
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(4));
+        await s.settle();
+        expect(s.bundleCalls()).toHaveLength(4);
+    });
+
+    it("checks a change reported during a summary once it settles, and refreshes it", async () => {
+        const s = setupWorkspace();
+        await reportDuringSummary(s, true);
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(5));
+    });
+
+    it("checks a report made during a summary once, and refreshes nothing when unchanged", async () => {
+        const s = setupWorkspace();
+        const listed = await reportDuringSummary(s, false);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        expect(s.bundleCalls()).toHaveLength(4);
+        // The refresh's own listing, then one check once the summary settled.
+        expect(s.lists()).toBe(listed + 2);
+    });
+
+    it("checks a report kept while validate runs once it completes, and refreshes a change", async () => {
+        const s = setupWorkspace();
+        await reportDuringValidate(s, true);
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(6));
+    });
+
+    it("checks a report kept while validate runs once it completes, and refreshes nothing when unchanged", async () => {
+        const s = setupWorkspace();
+        await reportDuringValidate(s, false);
+        await s.settleUntil(() => expect(s.lists()).toBe(2));
+        expect(s.bundleCalls()).toHaveLength(5);
+    });
+
+    it("checks nothing while signed out", async () => {
+        const s = setupWorkspace();
+        await s.start();
+        await s.service.checkRemoteState();
+        expect(s.lists()).toBe(0);
+        expect(s.bundleCalls()).toEqual([]);
+    });
+
+    it("checks nothing while a deploy runs, and the deploy's summary is the next baseline", async () => {
+        const s = setupWorkspace();
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        // The deploy rewrites the state, then waits: the summary it ends in must record the new stamp.
+        s.runner.on(["bundle", "deploy"], async () => {
+            s.files.file(`${STATE}/resources.json`, '{"deployed":true}');
+            await gate;
+            return {};
+        });
+        await loaded(s);
+
+        const deploying = s.service.operations.deploy();
+        await vi.waitFor(() => expect(s.bundleCalls()).toContain("bundle deploy"));
+        const listed = s.lists();
+        s.later();
+        await s.service.checkRemoteState();
+        expect(s.lists()).toBe(listed);
+
+        release();
+        await deploying;
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(4));
+        // The state the deploy left is the baseline: a check now finds nothing new.
+        s.later();
+        await s.service.checkRemoteState();
+        expect(s.bundleCalls()).toHaveLength(4);
     });
 });
