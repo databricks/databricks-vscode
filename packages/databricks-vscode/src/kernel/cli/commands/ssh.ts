@@ -51,14 +51,16 @@ export function sshConnectCommandLine(
  * The terminal's environment: `childEnv` for the connection, with text
  * output, because the CLI's progress is read by a person. `ideCommand` is the
  * editor's shell command when it was found in its install folder; the CLI
- * then runs that instead of looking the command up on PATH.
+ * then runs that instead of looking the command up on PATH. A
+ * DATABRICKS_SSH_IDE_COMMAND already in `childEnv` was set on purpose, for a
+ * wrapper around the editor's command, so it wins over the install folder's.
  */
 export function sshConnectEnv(
     childEnv: Record<string, string>,
     ideCommand?: string,
 ): Record<string, string> {
     const env: Record<string, string> = { ...childEnv, DATABRICKS_OUTPUT_FORMAT: "text" };
-    if (ideCommand !== undefined) {
+    if (ideCommand !== undefined && env.DATABRICKS_SSH_IDE_COMMAND === undefined) {
         env.DATABRICKS_SSH_IDE_COMMAND = ideCommand;
     }
     return env;

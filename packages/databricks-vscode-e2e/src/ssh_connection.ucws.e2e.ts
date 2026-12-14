@@ -134,11 +134,16 @@ describe("Remote SSH connection", function () {
                 async () => {
                     const tab = browser.$(".tabs-container .tab.active .label-name");
                     const lines = browser.$(".monaco-editor .view-lines");
+                    // The DOM's text, not getText(): that returns only what is visible, and the
+                    // tab label and the line are cut off in a narrow window. Monaco renders
+                    // spaces as no-break spaces.
+                    const text = async (element: ReturnType<typeof browser.$>) =>
+                        String(await element.getProperty("textContent")).replaceAll("\u00a0", " ");
                     return (
                         (await tab.isDisplayed()) &&
-                        (await tab.getText()) === result.fileName &&
+                        (await text(tab)) === result.fileName &&
                         (await lines.isDisplayed()) &&
-                        (await lines.getText()).includes(result.editorText!)
+                        (await text(lines)).includes(result.editorText!)
                     );
                 },
                 {
