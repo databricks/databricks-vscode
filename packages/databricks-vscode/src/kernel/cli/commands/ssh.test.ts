@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { sshConnectArgs, sshConnectCommandLine, sshConnectEnv } from "./ssh";
+import {
+    describeSshCompute,
+    isBaseEnvironmentName,
+    sshConnectArgs,
+    sshConnectCommandLine,
+    sshConnectEnv,
+} from "./ssh";
 
 describe("the ssh connect command", () => {
     it("connects to serverless by default", () => {
@@ -26,6 +32,93 @@ describe("the ssh connect command", () => {
             "--cluster=0123-abc",
             "--auto-start-cluster",
         ]);
+    });
+
+    it("passes a base environment on serverless, after the accelerator", () => {
+        expect(
+            sshConnectArgs(
+                {
+                    kind: "serverless",
+                    baseEnvironment: "workspace-base-environments/databricks_ml_v5",
+                },
+                "vscode",
+            ),
+        ).toEqual([
+            "ssh",
+            "connect",
+            "--ide=vscode",
+            "--auto-approve",
+            "--base-environment=workspace-base-environments/databricks_ml_v5",
+        ]);
+        expect(
+            sshConnectArgs(
+                {
+                    kind: "serverless",
+                    accelerator: "GPU_1xA10",
+                    baseEnvironment: "workspace-base-environments/databricks_ai_v5",
+                },
+                "vscode",
+            ),
+        ).toEqual([
+            "ssh",
+            "connect",
+            "--ide=vscode",
+            "--auto-approve",
+            "--accelerator=GPU_1xA10",
+            "--base-environment=workspace-base-environments/databricks_ai_v5",
+        ]);
+    });
+
+    it.each([
+        "databricks_ml_v5",
+        "workspace-base-environments/",
+        "workspace-base-environments/a b",
+        "workspace-base-environments/x; rm -rf ~",
+        "workspace-base-environments/x/../y",
+        "workspace-base-environments/$(whoami)",
+        // `$` must not match before a trailing newline.
+        "workspace-base-environments/x\n",
+        "./env.yaml",
+    ])("never passes the base environment %j", (value) => {
+        expect(isBaseEnvironmentName(value)).toBe(false);
+        const args = sshConnectArgs({ kind: "serverless", baseEnvironment: value }, "vscode");
+        expect(args.some((a) => a.startsWith("--base-environment"))).toBe(false);
+        expect(
+            sshConnectCommandLine(
+                "/cli",
+                { kind: "serverless", baseEnvironment: value },
+                "vscode",
+                "posix",
+            ),
+        ).toBe("'/cli' ssh connect --ide=vscode --auto-approve");
+    });
+
+    it("describes the compute for the log, with only what it passes", () => {
+        expect(describeSshCompute({ kind: "cluster", clusterId: "0123-abc" })).toBe(
+            "cluster 0123-abc",
+        );
+        expect(describeSshCompute({ kind: "serverless" })).toBe("serverless");
+        expect(describeSshCompute({ kind: "serverless", accelerator: "GPU_8xH100" })).toBe(
+            "serverless (GPU_8xH100)",
+        );
+        expect(
+            describeSshCompute({
+                kind: "serverless",
+                baseEnvironment: "workspace-base-environments/databricks_ml_v5",
+            }),
+        ).toBe("serverless with base environment workspace-base-environments/databricks_ml_v5");
+        expect(
+            describeSshCompute({
+                kind: "serverless",
+                accelerator: "GPU_1xA10",
+                baseEnvironment: "workspace-base-environments/databricks_ai_v5",
+            }),
+        ).toBe(
+            "serverless (GPU_1xA10) with base environment workspace-base-environments/databricks_ai_v5",
+        );
+        expect(describeSshCompute({ kind: "serverless", baseEnvironment: "./env.yaml" })).toBe(
+            "serverless",
+        );
     });
 
     it.each([

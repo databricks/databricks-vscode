@@ -4,6 +4,7 @@ import { registerFeatures, startFeatures } from "../../kernel/feature";
 import { CancelledError, type UserFacingError } from "../../platform/errors";
 import { MutableState, when } from "../../platform/reactive";
 import { environmentOf, PROBE_ENV, PROBE_SETTINGS } from "../../test-support/childEnvironment";
+import { BASE_ENVIRONMENTS } from "../../test-support/baseEnvironments";
 import { apiCluster, FakeClusters } from "../../test-support/fakeClusters";
 import { fakeFeatureHost, fakeKernel, fakeSettings } from "../../test-support/fakes";
 import { FakeFileEvents } from "../../test-support/fakeFiles";
@@ -12,7 +13,7 @@ import { useTempDirs } from "../../test-support/tempDir";
 import { env, host as vscode, type FakeQuickInput } from "../../test-support/vscode";
 import { connection } from "../connection";
 import { ssh, SSH_TUNNEL_PROJECT_VIEW, SSH_TUNNEL_VIEW, START_TUNNEL } from "./index";
-import { SERVERLESS_LABEL } from "./SshComputePicker";
+import { DEFAULT_BASE_ENVIRONMENT_LABEL, SERVERLESS_LABEL } from "./SshComputePicker";
 import { SshTunnel, TERMINAL_NAME } from "./SshTunnel";
 
 /* eslint-disable @typescript-eslint/naming-convention */
@@ -551,6 +552,294 @@ describe("starting the SSH tunnel (SSH-01)", () => {
         s.picker().accept(SERVERLESS_LABEL);
         await started;
         expect(vscode.terminals).toHaveLength(1);
+    });
+});
+
+describe("the SSH tunnel's base environment step (SSH-01)", () => {
+    const LIST = ["environments", "list-workspace-base-environments"];
+    const TITLE = "Select base environment for SSH tunnel";
+    const GPU_1 = "$(cloud) Serverless GPU 1xA10";
+
+    beforeEach(() => {
+        vscode.reset();
+        env.uriScheme = "vscode";
+        vscode.extensions.set("ms-vscode-remote.remote-ssh", {
+            isActive: false,
+            exports: undefined,
+            activate: async () => undefined,
+        });
+    });
+
+    /** Signed in, with the listing scripted to print `environments`. */
+    async function listing(environments: unknown[] = BASE_ENVIRONMENTS) {
+        const s = await setup();
+        s.kernel.runner.on(LIST, { stdout: JSON.stringify(environments) });
+        return s;
+    }
+
+    /**
+     * Starts the tunnel and accepts `label` in the compute picker. The start
+     * is wrapped: an async function's returned promise would be awaited.
+     */
+    async function choose(s: Awaited<ReturnType<typeof setup>>, label: string) {
+        const started = s.tunnel().start();
+        await vi.waitFor(() => expect(vscode.quickInputs).toHaveLength(1));
+        s.picker().accept(label);
+        return { started };
+    }
+
+    /** As `choose`, then waits for the base environment step. */
+    async function toStep(s: Awaited<ReturnType<typeof setup>>, label: string) {
+        const chosen = await choose(s, label);
+        await vi.waitFor(() => expect(vscode.quickInputs).toHaveLength(2));
+        expect(s.picker().title).toBe(TITLE);
+        return chosen;
+    }
+
+    const listingCalls = (s: Awaited<ReturnType<typeof setup>>) =>
+        s.kernel.runner.calls.filter((c) => c.args[0] === "environments");
+
+    it("offers Default first, then the CPU environments without an accelerator", async () => {
+        const s = await listing();
+        const { started } = await toStep(s, SERVERLESS_LABEL);
+        expect(vscode.quickInputs[0]!.disposed).toBe(true);
+        expect(s.picker().placeholder).toBe("Default keeps the serverless environment as it is");
+        expect(s.labels()).toEqual([DEFAULT_BASE_ENVIRONMENT_LABEL, "ML Latest", "ML v6", "ML v5"]);
+        expect(s.picker().items[0]!.description).toBe("No base environment");
+        expect(s.picker().activeItems.map((i) => i.label)).toEqual([
+            DEFAULT_BASE_ENVIRONMENT_LABEL,
+        ]);
+        expect(
+            s
+                .picker()
+                .items.slice(1)
+                .map((i) => [i.description, i.detail]),
+        ).toEqual([
+            ["Databricks-provided", "workspace-base-environments/databricks_ml"],
+            ["Databricks-provided", "workspace-base-environments/databricks_ml_v6"],
+            ["Databricks-provided", "workspace-base-environments/databricks_ml_v5"],
+        ]);
+        // Listed with the connection's environment, outside any bundle.
+        const [call] = listingCalls(s);
+        expect(call!.args).toEqual([...LIST, "--output", "json"]);
+        expect(call!.options.cwd).toBe(os.tmpdir());
+        expect(call!.options.env).toMatchObject({ DATABRICKS_CONFIG_PROFILE: "DEFAULT" });
+        s.picker().hide();
+        await expect(started).rejects.toBeInstanceOf(CancelledError);
+    });
+
+    it("offers the GPU environments with an accelerator", async () => {
+        const s = await listing();
+        const { started } = await toStep(s, GPU_1);
+        expect(s.labels()).toEqual([
+            DEFAULT_BASE_ENVIRONMENT_LABEL,
+            "AI Latest",
+            "AI v6",
+            "AI v5",
+            "AI v4",
+        ]);
+        s.picker().hide();
+        await started.catch(() => {});
+    });
+
+    it("passes the chosen environment to ssh connect, and logs it", async () => {
+        const s = await listing();
+        let { started } = await toStep(s, SERVERLESS_LABEL);
+        s.picker().accept("ML v5");
+        await started;
+        expect(vscode.terminals[0]!.sent[0]).toMatch(
+            / ssh connect --ide=vscode --auto-approve --base-environment=workspace-base-environments\/databricks_ml_v5$/,
+        );
+        expect(s.picker().disposed).toBe(true);
+
+        vscode.quickInputs.length = 0;
+        ({ started } = await toStep(s, GPU_1));
+        s.picker().accept("AI v5");
+        await started;
+        expect(vscode.terminals[1]!.sent[0]).toMatch(
+            / ssh connect --ide=vscode --auto-approve --accelerator=GPU_1xA10 --base-environment=workspace-base-environments\/databricks_ai_v5$/,
+        );
+        expect(s.fake.log.entries.map((e) => e.message)).toContain(
+            "Started the SSH tunnel on serverless (GPU_1xA10) with base environment workspace-base-environments/databricks_ai_v5",
+        );
+    });
+
+    it("passes the environment in Cursor too", async () => {
+        const s = await listing();
+        env.uriScheme = "cursor";
+        vscode.extensions.set("anysphere.remote-ssh", {
+            isActive: false,
+            exports: undefined,
+            activate: async () => undefined,
+        });
+        const { started } = await toStep(s, SERVERLESS_LABEL);
+        s.picker().accept("ML v6");
+        await started;
+        expect(vscode.terminals[0]!.sent[0]).toMatch(
+            / ssh connect --ide=cursor --auto-approve --base-environment=workspace-base-environments\/databricks_ml_v6$/,
+        );
+    });
+
+    it("keeps today's line when Default is accepted", async () => {
+        const s = await listing();
+        const { started } = await toStep(s, SERVERLESS_LABEL);
+        s.picker().accept();
+        await started;
+        expect(vscode.terminals[0]!.sent[0]).toMatch(/ ssh connect --ide=vscode --auto-approve$/);
+        expect(s.fake.log.entries.map((e) => e.message)).toContain(
+            "Started the SSH tunnel on serverless",
+        );
+    });
+
+    it.each([
+        ["a failed listing", { exitCode: 1, stderr: "Error: feature not enabled" }],
+        ["output that isn't JSON", { stdout: "not json" }],
+        ["no output", undefined],
+        ["an empty list", { stdout: "[]" }],
+    ] as const)("skips the step after %s", async (_name, response) => {
+        const s = await setup();
+        if (response !== undefined) {
+            s.kernel.runner.on(LIST, response);
+        }
+        await (
+            await choose(s, SERVERLESS_LABEL)
+        ).started;
+        expect(vscode.quickInputs).toHaveLength(1);
+        expect(vscode.terminals[0]!.sent[0]).toMatch(/ ssh connect --ide=vscode --auto-approve$/);
+        expect(listingCalls(s)).toHaveLength(1);
+    });
+
+    it("skips the step when nothing is listed for the compute", async () => {
+        const s = await listing(BASE_ENVIRONMENTS.filter((e) => e.base_environment_type === "GPU"));
+        await (
+            await choose(s, SERVERLESS_LABEL)
+        ).started;
+        expect(vscode.quickInputs).toHaveLength(1);
+        expect(vscode.terminals).toHaveLength(1);
+    });
+
+    it("offers an environment without a type for CPU, named by its ID without a display name", async () => {
+        const s = await listing([
+            { name: "workspace-base-environments/custom_env", base_environment_type: "" },
+            { name: "workspace-base-environments/other", base_environment_type: "TPU" },
+        ]);
+        const { started } = await toStep(s, SERVERLESS_LABEL);
+        expect(s.labels()).toEqual([DEFAULT_BASE_ENVIRONMENT_LABEL, "custom_env"]);
+        expect(s.picker().items[1]!.description).toBeUndefined();
+        expect(s.picker().items[1]!.detail).toBe("workspace-base-environments/custom_env");
+        s.picker().accept("custom_env");
+        await started;
+        expect(vscode.terminals[0]!.sent[0]).toMatch(
+            / --base-environment=workspace-base-environments\/custom_env$/,
+        );
+    });
+
+    it("never offers an environment whose name isn't a resource name", async () => {
+        const s = await listing([
+            ...BASE_ENVIRONMENTS,
+            {
+                name: "workspace-base-environments/x; rm -rf ~",
+                display_name: "Bad",
+                base_environment_type: "CPU",
+            },
+        ]);
+        const { started } = await toStep(s, SERVERLESS_LABEL);
+        expect(s.labels()).not.toContain("Bad");
+        s.picker().hide();
+        await started.catch(() => {});
+    });
+
+    it("stops when the step is dismissed", async () => {
+        const s = await listing();
+        const { started } = await toStep(s, SERVERLESS_LABEL);
+        s.picker().hide();
+        await expect(started).rejects.toBeInstanceOf(CancelledError);
+        expect(s.picker().disposed).toBe(true);
+        expect(vscode.terminals).toHaveLength(0);
+    });
+
+    it("leaves clusters as they are, and stops the listing", async () => {
+        const s = await setup();
+        s.kernel.runner.on(
+            LIST,
+            (_args, options) =>
+                new Promise((resolve) =>
+                    options.signal?.addEventListener("abort", () =>
+                        resolve({ cancelled: true, exitCode: null }),
+                    ),
+                ),
+        );
+        const started = s.tunnel().start();
+        await vi.waitFor(() => expect(s.labels()).toContain("$(server) a-stopped (c-stopped)"));
+        s.picker().accept("$(server) a-stopped (c-stopped)");
+        await started;
+        expect(vscode.quickInputs).toHaveLength(1);
+        expect(vscode.terminals[0]!.sent[0]).toMatch(
+            / ssh connect --ide=vscode --auto-approve --cluster=c-stopped --auto-start-cluster$/,
+        );
+        expect(listingCalls(s)[0]!.options.signal?.aborted).toBe(true);
+        // A cancelled listing isn't a failure to report.
+        expect(s.fake.log.entries.map((e) => e.message)).not.toContain(
+            "Can't list base environments for the SSH tunnel",
+        );
+    });
+
+    it("keeps the compute picker loading until a slow listing arrives", async () => {
+        const s = await setup();
+        const slow = deferred();
+        s.kernel.runner.on(LIST, async () => {
+            await slow.promise;
+            return { stdout: JSON.stringify(BASE_ENVIRONMENTS) };
+        });
+        const { started } = await choose(s, SERVERLESS_LABEL);
+        await vi.waitFor(() => expect(s.picker().placeholder).toBe("Loading base environments…"));
+        expect(s.picker().busy).toBe(true);
+        expect(s.picker().disposed).toBe(false);
+        // A second Enter while it loads is ignored.
+        s.picker().accept(GPU_1);
+
+        slow.resolve();
+        await vi.waitFor(() => expect(vscode.quickInputs).toHaveLength(2));
+        expect(vscode.quickInputs[0]!.disposed).toBe(true);
+        expect(s.labels()).toEqual([DEFAULT_BASE_ENVIRONMENT_LABEL, "ML Latest", "ML v6", "ML v5"]);
+        s.picker().accept("ML Latest");
+        await started;
+        expect(vscode.terminals[0]!.sent[0]).toMatch(
+            / --auto-approve --base-environment=workspace-base-environments\/databricks_ml$/,
+        );
+    });
+
+    it("stops when the compute picker is dismissed while the listing loads", async () => {
+        const s = await setup();
+        s.kernel.runner.on(LIST, () => new Promise(() => {}));
+        const { started } = await choose(s, SERVERLESS_LABEL);
+        await vi.waitFor(() => expect(s.picker().placeholder).toBe("Loading base environments…"));
+        s.picker().hide();
+        await expect(started).rejects.toBeInstanceOf(CancelledError);
+        expect(s.picker().disposed).toBe(true);
+        expect(vscode.terminals).toHaveLength(0);
+        expect(listingCalls(s)[0]!.options.signal?.aborted).toBe(true);
+    });
+
+    it("skips the step after the timeout when the listing hangs", async () => {
+        const s = await setup();
+        s.kernel.runner.on(LIST, () => new Promise(() => {}));
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            const { started } = await choose(s, SERVERLESS_LABEL);
+            await vi.waitFor(() =>
+                expect(s.picker().placeholder).toBe("Loading base environments…"),
+            );
+            vi.advanceTimersByTime(10_000);
+            await started;
+            expect(vscode.quickInputs).toHaveLength(1);
+            expect(vscode.terminals[0]!.sent[0]).toMatch(
+                / ssh connect --ide=vscode --auto-approve$/,
+            );
+            expect(listingCalls(s)[0]!.options.signal?.aborted).toBe(true);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
 

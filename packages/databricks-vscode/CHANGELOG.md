@@ -1,3 +1,11 @@
+# Unreleased
+
+## packages/databricks-vscode
+
+### New
+
+- **Start SSH tunnel** on serverless now lets you choose a base environment, such as a Databricks-provided ML environment for CPU or an AI environment for a GPU accelerator. "Default" keeps the environment as before. The step shows only when the workspace lists base environments for the chosen compute.
+
 # Release: v3.3.0
 
 ## packages/databricks-vscode

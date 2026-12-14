@@ -10,7 +10,9 @@ import { waitForInput, waitForLogin } from "./utils/configuration.ts";
 import { dismissNotifications } from "./utils/dismiss-notifications.ts";
 
 /*
- * Ported from the frozen suite. The body is verbatim; the imports differ:
+ * Ported from the frozen suite. The body is verbatim, but for one addition:
+ * it accepts "Default" in the base environment step that follows a serverless
+ * choice when the workspace lists base environments. The imports differ:
  * the helpers are in this package's `utils/`, and the
  * host comes from the [DEFAULT] profile when DATABRICKS_HOST isn't set,
  * which this harness doesn't set (as in `target_selection.char`). Opt-in with
@@ -22,8 +24,8 @@ describe("Remote SSH connection", function () {
     // Above the sum of the waits below, so a slow but progressing run is
     // reported by the wait that stalled — with its targeted timeoutMsg — and
     // still runs the cleanup in the `finally`. Budget: login 120 + input 10 +
-    // picker 30 + window 180 + probe 480 + explorer 30 + editor 30 + close 30 +
-    // probe cleanup 30 = 940s.
+    // picker 30 + base environment step 60 + window 180 + probe 480 + explorer 30 +
+    // editor 30 + close 30 + probe cleanup 30 = 1000s.
     this.timeout(18 * 60_000);
 
     it("opens a real remote window and preserves large transfers over time", async function () {
@@ -59,6 +61,33 @@ describe("Remote SSH connection", function () {
         const localWindow = await browser.getWindowHandle();
         const initialWindows = await browser.getWindowHandles();
         await item.select();
+        // When the workspace lists base environments, serverless asks for one
+        // before the tunnel starts; the compute picker shows until they are
+        // listed. Default keeps the environment as it is: this tests the
+        // tunnel, not environments.
+        const baseEnvironment = await browser.waitUntil(
+            async () => {
+                let input;
+                try {
+                    input = await waitForInput();
+                } catch {
+                    // No picker left: the step was skipped and the tunnel is starting.
+                    return "no step";
+                }
+                if ((await input.getTitle()) !== "Select base environment for SSH tunnel") {
+                    return false;
+                }
+                return (await input.findQuickPick("Default")) ?? false;
+            },
+            {
+                timeout: 60_000,
+                interval: 1000,
+                timeoutMsg: "Neither the base environment step nor a new window showed",
+            },
+        );
+        if (baseEnvironment !== "no step") {
+            await baseEnvironment.select();
+        }
 
         let result: {
             phase?: string;
