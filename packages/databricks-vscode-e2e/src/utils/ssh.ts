@@ -63,6 +63,11 @@ export async function prepareSshEditor(paths: SshEditorPaths): Promise<string> {
         extensionsDir,
         "--extensionDevelopmentPath",
         path.join(resourcesDir, "ssh-test-probe"),
+        // As the test editor runs (wdio passes it). Without it, on a runner where
+        // the downloaded editor's SUID sandbox helper isn't set up, the editor
+        // aborts before it can hand the window to the test editor, and `code`
+        // still exits 0, because it starts the editor detached.
+        ...(process.platform === "linux" ? ["--no-sandbox"] : []),
     ];
     if (process.platform === "win32") {
         // Unexercised: the spec runs on POSIX, and the harness pins a default
