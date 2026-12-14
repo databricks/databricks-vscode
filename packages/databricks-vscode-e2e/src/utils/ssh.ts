@@ -22,11 +22,14 @@ export interface SshEditorPaths {
 
 /**
  * Routes the CLI's real `code` invocation back to the test editor: a `code`
- * on PATH that runs the downloaded VS Code with the test's user data and
+ * that runs the downloaded VS Code with the test's user data and
  * extensions, and the probe extension, which reports from the remote
- * window. The CLI updates the editor's user settings in the home folder,
- * which is linked to the test editor's. Returns the SSH config file the CLI
- * writes, for `remote.SSH.configFile`.
+ * window. It is on PATH and in DATABRICKS_SSH_IDE_COMMAND: the extension
+ * otherwise passes the CLI the downloaded VS Code's own `code`, which would
+ * see no Remote-SSH and install it from the Marketplace. The CLI updates the
+ * editor's user settings in the home folder, which is linked to the test
+ * editor's. Returns the SSH config file the CLI writes, for
+ * `remote.SSH.configFile`.
  */
 export async function prepareSshEditor(paths: SshEditorPaths): Promise<string> {
     const { code, extensionsDir, storageDir, resourcesDir, home } = paths;
@@ -77,6 +80,10 @@ export async function prepareSshEditor(paths: SshEditorPaths): Promise<string> {
         );
     }
     process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
+    process.env.DATABRICKS_SSH_IDE_COMMAND = path.join(
+        bin,
+        process.platform === "win32" ? "code.cmd" : "code",
+    );
     process.env.HOME = home;
     process.env.USERPROFILE = home;
     process.env.APPDATA = appData;
