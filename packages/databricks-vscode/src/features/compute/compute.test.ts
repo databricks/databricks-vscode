@@ -427,12 +427,22 @@ describe("Cluster row (COMP-06)", () => {
         expect(checked!.checkboxState).toMatchObject({ state: TreeItemCheckboxState.Checked });
     });
 
-    it("shows Serverless when serverless is effective, and sets the serverless context key", async () => {
+    it("shows Compute: Serverless when serverless is effective, and sets the serverless context key", async () => {
         const s = await setup({ serverlessAuto: true });
-        expect((await s.rows()).map((r) => [r.label, r.contextValue])).toEqual([
-            ["Serverless", "databricks.configuration.cluster.serverless"],
+        expect((await s.rows()).map((r) => [r.label, r.description, r.contextValue])).toEqual([
+            ["Compute", "Serverless", "databricks.configuration.cluster.serverless"],
         ]);
         expect(s.contextKeys.get(SERVERLESS.name)).toBe(true);
+    });
+
+    it("opens the picker when the default Compute: Serverless row is clicked", async () => {
+        const s = await setup();
+        const [row] = await s.rows();
+        expect(row).toMatchObject({
+            label: "Compute",
+            description: "Serverless",
+            command: { command: ATTACH_CLUSTER_QUICK_PICK.id },
+        });
     });
 
     it("shows nothing for a target that isn't in development mode, or signed out", async () => {

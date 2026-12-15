@@ -89,7 +89,7 @@ function stateLook(state: string | undefined): { icon: ThemeIcon; context: strin
 
 /**
  * The "Cluster" row (COMP-06), with its details below it and the "Override
- * Jobs cluster in bundle" checkbox beside it; or the "Serverless" row; or a
+ * Jobs cluster in bundle" checkbox beside it; or "Compute: Serverless"; or a
  * highlighted "Select compute" that opens the picker. Ported from the old
  * `ClusterComponent` and `ConfigurationTreeViewManager`. The cluster's
  * state comes from `ComputeService.attachedCluster`, which the feature
@@ -133,11 +133,14 @@ export class ClusterSection implements ConfigurationSection {
         if (effective?.kind === "serverless") {
             return [
                 {
-                    label: "Serverless",
+                    // Not "Serverless" alone: serverless is the default, and the row is where a cluster is chosen too.
+                    label: "Compute",
+                    description: "Serverless",
                     id: ROW_ID,
                     collapsibleState: TreeItemCollapsibleState.None,
                     contextValue: `${CLUSTER_CONTEXT}.serverless`,
                     iconPath: new ThemeIcon("cloud", new ThemeColor("debugIcon.startForeground")),
+                    command: { title: "Configure compute", command: ATTACH_CLUSTER_QUICK_PICK.id },
                 },
             ];
         }
