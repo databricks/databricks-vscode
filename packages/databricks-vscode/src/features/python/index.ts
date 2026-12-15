@@ -297,21 +297,20 @@ export const python: Feature = {
             dependencies.require(dep, what);
         const msPython = new MsPython(dependencies);
         ctx.subscriptions.push(msPython);
-        // A session window's interpreter is selected in `start()`. Bundle calls read it back from
-        // ms-python only after that, as 2.x's remote mode selected it before any bundle call.
+        interpreters.set(ctx, msPython);
+        // A session window's interpreter is the SSH tunnel's, which `start()` only copies into ms-python:
+        // reading it back would wait for ms-python to be ready.
         const given = kernel.capabilities.python;
-        let selected = () => {};
-        const selection =
-            given.kind === "session" && given.interpreter !== undefined
-                ? new Promise<void>((resolve) => (selected = resolve))
-                : Promise.resolve();
-        interpreters.set(ctx, { msPython, selected: () => selected() });
         ctx.subscriptions.push(
             kernel.provideInterpreter({
-                executable: async (root) => {
-                    await selection;
-                    return msPython.startedExecutable(root);
-                },
+                executable: (root) =>
+                    given.kind === "session"
+                        ? Promise.resolve(
+                              given.interpreter !== undefined && path.isAbsolute(given.interpreter)
+                                  ? given.interpreter
+                                  : undefined,
+                          )
+                        : msPython.startedExecutable(root),
             }),
         );
         const detectionTelemetry = new PackageManagerTelemetry({
@@ -1105,52 +1104,40 @@ export const python: Feature = {
         // set it. A missing Python extension is shown, with Install;
         // a failure to select is logged, not shown, as before.
         const python = ctx.kernel.capabilities.python;
-        const entry = interpreters.get(ctx);
-        if (python.kind !== "session" || python.interpreter === undefined || !entry) {
+        const msPython = interpreters.get(ctx);
+        if (python.kind !== "session" || python.interpreter === undefined || !msPython) {
             return;
         }
-        const { msPython, selected } = entry;
-        // Bundle calls wait for this, so every way out releases them.
         try {
-            try {
-                ctx.kernel.extensionDependencies.require(
-                    PYTHON,
-                    "Selecting the session's Python environment",
-                );
-            } catch (e) {
-                if (e instanceof UserFacingError) {
-                    // Not after the error: it waits until it's dismissed.
-                    selected();
-                    await ctx.commands.showError(e);
-                    return;
-                }
-                throw e;
-            }
-            ctx.log.debug("Selecting the session's interpreter", {
-                interpreter: python.interpreter,
-            });
-            const started = Date.now();
-            try {
-                await msPython.setActiveEnvironmentPath(python.interpreter);
-            } catch (e) {
-                ctx.log.error(`Can't select the interpreter ${python.interpreter}`, e);
+            ctx.kernel.extensionDependencies.require(
+                PYTHON,
+                "Selecting the session's Python environment",
+            );
+        } catch (e) {
+            if (e instanceof UserFacingError) {
+                await ctx.commands.showError(e);
                 return;
             }
-            selected();
-            // What ms-python reads back, for the folder the selection targets and for the window (no resource).
-            const folder = workspace.workspaceFolders?.[0]?.uri.fsPath;
-            ctx.log.debug("Selected the session's interpreter", {
-                interpreter: python.interpreter,
-                ms: Date.now() - started,
-                activeForFolder:
-                    folder === undefined ? undefined : await msPython.activePath(folder),
-                activeForWindow: await msPython.activePath(),
-            });
-        } finally {
-            selected();
+            throw e;
         }
+        ctx.log.debug("Selecting the session's interpreter", { interpreter: python.interpreter });
+        const started = Date.now();
+        try {
+            await msPython.setActiveEnvironmentPath(python.interpreter);
+        } catch (e) {
+            ctx.log.error(`Can't select the interpreter ${python.interpreter}`, e);
+            return;
+        }
+        // What ms-python reads back, for the folder the selection targets and for the window (no resource).
+        const folder = workspace.workspaceFolders?.[0]?.uri.fsPath;
+        ctx.log.debug("Selected the session's interpreter", {
+            interpreter: python.interpreter,
+            ms: Date.now() - started,
+            activeForFolder: folder === undefined ? undefined : await msPython.activePath(folder),
+            activeForWindow: await msPython.activePath(),
+        });
     },
 };
 
-/** For `start`: each registration's ms-python, and what releases the bundle calls waiting on it. */
-const interpreters = new WeakMap<FeatureContext, { msPython: MsPython; selected: () => void }>();
+/** Each registration's ms-python, for its `start`. */
+const interpreters = new WeakMap<FeatureContext, MsPython>();

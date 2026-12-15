@@ -36,7 +36,7 @@ import type { ConfigurationItem } from "../../platform/ui/sections";
 import { fakeFeatureHost, fakeKernel, fakeMemento } from "../../test-support/fakes";
 import { FakeFileEvents } from "../../test-support/fakeFiles";
 import { FakeHttpClient, SCIM_ME } from "../../test-support/fakeHttp";
-import { FakeMsPython, resolvedEnvironment } from "../../test-support/fakeMsPython";
+import { FakeMsPython } from "../../test-support/fakeMsPython";
 import {
     SERVERLESS_INTERPRETER,
     SERVERLESS_SESSION_ENV,
@@ -180,31 +180,26 @@ describe("a session window", () => {
             ]),
         );
         expect(s.msPython.adopted).toEqual([]);
-        // Bundle calls don't wait for a selection that can't happen.
-        await when(s.kernel.bundle.validated, (v) => v.status === "ready");
     });
 
-    it("reads the interpreter for bundle calls back from ms-python once the session's is selected, as 2.x did", async () => {
-        const dir = tempDir();
-        const interpreter = dir.write("session/bin/python", "");
-        const msPython = new FakeMsPython({ selectOnUpdate: true });
-        msPython.known = [resolvedEnvironment({ executable: interpreter })];
-        msPython.active = resolvedEnvironment({ executable: dir.write("previous/bin/python", "") });
-        let release = () => {};
-        msPython.updateGate = new Promise((resolve) => (release = resolve));
+    it("puts the session's interpreter first on PATH for bundle calls, without waiting for ms-python", async () => {
+        const interpreter = tempDir().write("session/bin/python", "");
+        const msPython = new FakeMsPython();
+        msPython.readyGate = new Promise(() => {});
         const s = await setup(
             { DATABRICKS_VIRTUAL_ENV: interpreter, PATH: "/usr/bin" },
             NO_HOST,
             fakeMemento(),
             { msPython },
         );
-        await vi.waitFor(() => expect(msPython.adopted).toHaveLength(1));
-        await new Promise((r) => setTimeout(r, 300));
-        // ms-python still reports the previous interpreter: no bundle call reads it.
-        expect(s.validates).toEqual([]);
-        release();
         await when(s.kernel.bundle.validated, (v) => v.status === "ready");
         expect(s.validates[0]?.PATH).toBe(`${path.dirname(interpreter)}${path.delimiter}/usr/bin`);
+    });
+
+    it("leaves PATH alone for bundle calls when the session's interpreter isn't an absolute path", async () => {
+        const s = await setup({ DATABRICKS_VIRTUAL_ENV: "python3", PATH: "/usr/bin" });
+        await when(s.kernel.bundle.validated, (v) => v.status === "ready");
+        expect(s.validates[0]?.PATH).toBe("/usr/bin");
     });
 
     it("validates a target in the session's workspace, with the root pinned, and neither its compute nor a profile", async () => {

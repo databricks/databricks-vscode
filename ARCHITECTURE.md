@@ -176,7 +176,8 @@ calls (`bundleChildEnv`, and `projectChildEnv` for continuous sync, which
 skips the target guard) also get the project's selected Python interpreter
 first on PATH, as 2.x's bundle commands did, because the CLI runs its Python
 steps with the first `python3` there. `features/python` gives the kernel the
-interpreter (`kernel.provideInterpreter`), starting ms-python to read it.
+interpreter (`kernel.provideInterpreter`): ms-python's, which it starts to
+read, or in a session window the session's own (`DATABRICKS_VIRTUAL_ENV`).
 
 **Cross-feature calls.** An `internalCommand<A, R>` declared in `kernel/`
 carries both types, so the caller and the handler agree on them. It replaced
