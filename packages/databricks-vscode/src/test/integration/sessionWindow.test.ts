@@ -3,6 +3,7 @@
  * environment a session's extension host inherits (`test-support/sessionEnv.ts`).
  */
 import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DebugProtocol } from "@vscode/debugprotocol";
 import { bundleExplorer } from "../../features/bundle-explorer";
@@ -66,6 +67,8 @@ async function setup(
         bundleClusterId?: string;
         /** The dev target's saved choices, `vscode.overrides.json`. */
         overrides?: Record<string, unknown>;
+        /** ms-python, to set up beforehand. */
+        msPython?: FakeMsPython;
     } = {},
 ) {
     const t = tempDir();
@@ -78,7 +81,7 @@ async function setup(
     }
     const root = t.path("project");
     vscode.folders = [root];
-    const msPython = new FakeMsPython();
+    const msPython = options.msPython ?? new FakeMsPython();
     if (options.python !== false) {
         msPython.install();
     }
@@ -177,6 +180,26 @@ describe("a session window", () => {
             ]),
         );
         expect(s.msPython.adopted).toEqual([]);
+    });
+
+    it("puts the session's interpreter first on PATH for bundle calls, without waiting for ms-python", async () => {
+        const interpreter = tempDir().write("session/bin/python", "");
+        const msPython = new FakeMsPython();
+        msPython.readyGate = new Promise(() => {});
+        const s = await setup(
+            { DATABRICKS_VIRTUAL_ENV: interpreter, PATH: "/usr/bin" },
+            NO_HOST,
+            fakeMemento(),
+            { msPython },
+        );
+        await when(s.kernel.bundle.validated, (v) => v.status === "ready");
+        expect(s.validates[0]?.PATH).toBe(`${path.dirname(interpreter)}${path.delimiter}/usr/bin`);
+    });
+
+    it("leaves PATH alone for bundle calls when the session's interpreter isn't an absolute path", async () => {
+        const s = await setup({ DATABRICKS_VIRTUAL_ENV: "python3", PATH: "/usr/bin" });
+        await when(s.kernel.bundle.validated, (v) => v.status === "ready");
+        expect(s.validates[0]?.PATH).toBe("/usr/bin");
     });
 
     it("validates a target in the session's workspace, with the root pinned, and neither its compute nor a profile", async () => {

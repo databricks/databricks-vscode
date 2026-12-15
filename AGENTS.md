@@ -76,7 +76,7 @@ covers what, and what only review catches.
   `kernel.processes`), with `kernel.childEnv()`. The process layer is
   injectable, so it is unit-tested, and kills process trees; `childEnv()` is
   the single answer to what children see (profile, CLI path, proxy, bundle
-  variables, compute).
+  variables, compute; for bundle calls, the selected interpreter).
 - Throw `UserFacingError` (`platform/errors.ts`) instead of showing errors.
   Only the `CommandRegistry` and views render errors, with their actions;
   throw `CancelledError` when the user dismisses a prompt, which is silent.

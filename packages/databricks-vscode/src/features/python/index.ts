@@ -30,6 +30,7 @@ import { Autocomplete, BUILTINS_STUB } from "./autocomplete/Autocomplete";
 import { DatabricksDebugConfigurationProvider } from "./DatabricksDebugConfigurationProvider";
 import { DbConnectRunner } from "./DbConnectRunner";
 import { EnvFileWriter } from "./EnvFile";
+import { LocalInterpreter } from "./LocalInterpreter";
 import { MsPython } from "./MsPython";
 import { writeCellMarkers } from "./notebooks/cellMarkers";
 import { INIT_SCRIPT_SOURCE, InitScripts, IPYTHON_DIR, ipythonDir } from "./notebooks/InitScripts";
@@ -298,6 +299,21 @@ export const python: Feature = {
         const msPython = new MsPython(dependencies);
         ctx.subscriptions.push(msPython);
         interpreters.set(ctx, msPython);
+        // A session window's interpreter is the SSH tunnel's, which `start()` only copies into ms-python:
+        // reading it back would wait for ms-python to be ready.
+        const given = kernel.capabilities.python;
+        if (given.kind === "session") {
+            const interpreter =
+                given.interpreter !== undefined && path.isAbsolute(given.interpreter)
+                    ? given.interpreter
+                    : undefined;
+            ctx.subscriptions.push(
+                kernel.provideInterpreter({ executable: () => Promise.resolve(interpreter) }),
+            );
+        } else {
+            const local = new LocalInterpreter(msPython, ctx.log);
+            ctx.subscriptions.push(local, kernel.provideInterpreter(local));
+        }
         const detectionTelemetry = new PackageManagerTelemetry({
             telemetry: ctx.telemetry,
             activeEnvironment: (root) => msPython.activeEnvironment(root),

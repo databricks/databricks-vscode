@@ -137,6 +137,25 @@ export async function waitForDeployment() {
 }
 
 /**
+ * The channel's text since its last clear. The output view renders only the
+ * lines that fit, so later lines, such as a validate's, can push `message` out
+ * of it before a poll reads it. VS Code also gives extensions the channel as an
+ * `output:` document, which has all of it.
+ */
+async function bundleLogText(outputView: { getText(): Promise<string[]> }): Promise<string> {
+    const text = await browser.executeWorkbench(
+        (vscode) =>
+            vscode.workspace.textDocuments
+                .find(
+                    (d: { uri: { scheme: string; path: string }; getText(): string }) =>
+                        d.uri.scheme === "output" && d.uri.path.includes("Databricks Bundle Logs"),
+                )
+                ?.getText() as string | undefined,
+    );
+    return text ?? (await outputView.getText()).join("");
+}
+
+/**
  * Waits until the "Databricks Bundle Logs" output channel shows `message` and
  * the explorer's refresh after it.
  */
@@ -157,10 +176,11 @@ export async function waitForBundleOutput(
                     await outputView.selectChannel("Databricks Bundle Logs");
                 }
 
-                const logs = (await outputView.getText()).join("");
+                const logs = await bundleLogText(outputView);
                 console.log("------------ Bundle Output ------------");
                 console.log(logs);
-                return logs.includes(message) && logs.includes("Bundle configuration refreshed");
+                const at = logs.indexOf(message);
+                return at >= 0 && logs.includes("Bundle configuration refreshed", at);
             } catch {
                 return false;
             }

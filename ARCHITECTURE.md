@@ -171,7 +171,17 @@ In-process, each connection's `ApiClients` turns off the SDK's own profile and
 environment lookup. So the CLI, pip, terminals, debug sessions, the env file
 and the workspace connection's SDK calls all use one identity, and Unity
 Gateway calls use the Unity Gateway connection's. Outside a session window,
-`DATABRICKS_*` variables in the extension host override neither.
+`DATABRICKS_*` variables in the extension host override neither. Bundle CLI
+calls (`bundleChildEnv`, and `projectChildEnv` for continuous sync, which
+skips the target guard) also get the project's selected Python interpreter
+first on PATH, as 2.x's bundle commands did, because the CLI runs its Python
+steps with the first `python3` there. `features/python` gives the kernel the
+interpreter (`kernel.provideInterpreter`): ms-python's, which it starts to
+read, or in a session window the session's own (`DATABRICKS_VIRTUAL_ENV`).
+It reads ms-python's without waiting for it to be ready, which waits for its
+language server. In a folder ms-python has no selection for yet, it may
+select the folder's `.venv` only by then, so once it's ready, a bundle read
+with another interpreter is validated again.
 
 **Cross-feature calls.** An `internalCommand<A, R>` declared in `kernel/`
 carries both types, so the caller and the handler agree on them. It replaced
@@ -254,8 +264,8 @@ other command's, and `execute` resolves `undefined` once the error is shown.
     - The listener count must stay flat across sessions.
     - Activating starts none of the other extensions it relies on, except
       ms-python in a session window, to select the session's interpreter. A
-      project with a development target starts only ms-python, for the
-      Python rows.
+      project starts only ms-python: for its bundle calls' interpreter, and
+      for a development target's Python rows.
 - **Only in review:** what those rules can't see. A feature can still show
   an error through another API, such as `showWarningMessage`, and still reach
   `vscode.extensions` by destructuring the `vscode` import, or run an

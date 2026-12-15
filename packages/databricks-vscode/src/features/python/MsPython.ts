@@ -26,6 +26,7 @@ type Dependencies = Pick<
  */
 export class MsPython implements Disposable {
     private api?: Promise<IExtensionApi | undefined>;
+    private started?: Promise<IExtensionApi | undefined>;
     private readonly changed = new Emitter<void>();
     /** The active interpreter may have changed. Fires only once the API is loaded. */
     readonly onDidChangeInterpreter: Event<void> = this.changed.event;
@@ -66,7 +67,24 @@ export class MsPython implements Disposable {
      * interpreter is selected, or the selected one no longer exists.
      */
     async activeEnvironment(resource: string): Promise<ResolvedEnvironment | undefined> {
-        const api = await this.load();
+        return this.activeIn(await this.load(), resource);
+    }
+
+    /**
+     * The active interpreter's executable for `resource`, read as soon as
+     * ms-python has started, without waiting for it to be ready: its
+     * readiness waits for its language server, which can take tens of
+     * seconds. 2.x read it the same way. For bundle calls' PATH.
+     */
+    async startedExecutable(resource: string): Promise<string | undefined> {
+        this.started ??= this.dependencies.activate<IExtensionApi>(PYTHON, { ready: false });
+        return (await this.activeIn(await this.started, resource))?.executable.uri?.fsPath;
+    }
+
+    private async activeIn(
+        api: IExtensionApi | undefined,
+        resource: string,
+    ): Promise<ResolvedEnvironment | undefined> {
         const environments = api?.environments;
         if (environments === undefined) {
             return undefined;
@@ -157,6 +175,7 @@ export class MsPython implements Disposable {
         this.apiSubscription?.dispose();
         this.apiSubscription = undefined;
         this.api = undefined;
+        this.started = undefined;
     }
 
     /** The old `onDidChangePythonExecutable`: the settings event when the API has it, else the active-environment event. */
