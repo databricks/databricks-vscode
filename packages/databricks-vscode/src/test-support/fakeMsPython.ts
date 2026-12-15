@@ -53,6 +53,8 @@ export class FakeMsPython {
     readonly lookups: string[] = [];
     /** What `updateActiveEnvironmentPath` was called with. */
     readonly adopted: { path: string; resource?: string }[] = [];
+    /** While set, `updateActiveEnvironmentPath` waits for it: a selection ms-python is slow to apply. */
+    updateGate?: Promise<void>;
     private readonly activeChanged = new Emitter<{ id: string; path: string }>();
     private readonly executionChanged = new Emitter<unknown>();
 
@@ -90,6 +92,7 @@ export class FakeMsPython {
                     resource?: { fsPath: string },
                 ) => {
                     this.adopted.push({ path: environment, resource: resource?.fsPath });
+                    await this.updateGate;
                     if (this.options.selectOnUpdate) {
                         this.select(this.known.find((k) => k.path === environment) ?? this.active);
                     }

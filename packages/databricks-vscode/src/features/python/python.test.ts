@@ -328,8 +328,9 @@ describe("python feature", () => {
         ]);
     });
 
-    it("doesn't load ms-python for a production target, and reads its cluster", async () => {
-        const fakePython = new FakeMsPython().install();
+    it("shows no Python rows for a production target, and reads its cluster", async () => {
+        // Bundle calls load ms-python for the selected interpreter; the rows add nothing.
+        new FakeMsPython().install();
         const s = await setup({ productionDefault: true });
         s.t.write(
             "project/.databricks/bundle/prod/vscode.overrides.json",
@@ -342,7 +343,7 @@ describe("python feature", () => {
             expect(s.kernel.compute.attachedCluster.value?.details).toBeDefined(),
         );
         await settle(300);
-        expect(fakePython.activations).toBe(0);
+        expect(await s.rows()).toEqual([]);
     });
 
     it("refreshes with progress in the configuration view", async () => {

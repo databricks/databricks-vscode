@@ -4,6 +4,7 @@
  * project is active, and a bundle in the second workspace folder.
  */
 import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURES } from "../../features";
 import { registerFeatures, startFeatures } from "../../kernel/feature";
@@ -13,6 +14,7 @@ import { MutableState, when } from "../../platform/reactive";
 import { FakeFileEvents } from "../../test-support/fakeFiles";
 import { fakeFeatureHost, fakeKernel } from "../../test-support/fakes";
 import { FakeHttpClient, SCIM_ME } from "../../test-support/fakeHttp";
+import { FakeMsPython, resolvedEnvironment } from "../../test-support/fakeMsPython";
 import { heldFileSearch } from "../../test-support/fileSearch";
 import { useTempDirs } from "../../test-support/tempDir";
 import { host as vscode } from "../../test-support/vscode";
@@ -43,7 +45,10 @@ interface TreeProvider {
 }
 
 /** The real features and kernel over a temp folder, with `yaml` as `project/databricks.yml`. */
-function world(yaml: string, options: { secondFolder?: boolean; search?: FileSearch } = {}) {
+function world(
+    yaml: string,
+    options: { secondFolder?: boolean; search?: FileSearch; env?: Record<string, string> } = {},
+) {
     const t = tempDir();
     const config = t.write(".databrickscfg", `[DEFAULT]\nhost = ${HOST}\ntoken = dapi-default\n`);
     t.write("other/README.md", "");
@@ -55,7 +60,7 @@ function world(yaml: string, options: { secondFolder?: boolean; search?: FileSea
     const http = new FakeHttpClient().on("GET", SCIM_ME, () => ({ body: { userName: "me" } }));
     const keys = new Map<string, unknown>();
     const kernel = fakeKernel({
-        env: { DATABRICKS_CONFIG_FILE: config },
+        env: { ...options.env, DATABRICKS_CONFIG_FILE: config },
         httpClient: http,
         folders: new MutableState<readonly string[]>(folders),
         files,
@@ -384,5 +389,36 @@ describe("the target's files, as the CLI receives them", () => {
         expect(wrong.env).not.toHaveProperty("DATABRICKS_CLUSTER_ID");
         expect(vscode.errors).toEqual([]);
         wrong.w.dispose();
+    });
+});
+
+describe("the selected Python interpreter, as bundle calls get it", () => {
+    beforeEach(() => vscode.reset());
+
+    const YAML = `bundle: {name: demo}\ntargets:\n  dev: {default: true, mode: development, workspace: {host: ${HOST}}}\n`;
+    const pathOf = (w: ReturnType<typeof world>, command: string) =>
+        w.kernel.runner.calls.find((c) => c.args[0] === "bundle" && c.args[1] === command)?.options
+            .env?.PATH;
+
+    it("puts the selected interpreter's folder first on PATH for validate and deploy, as 2.x did", async () => {
+        const executable = tempDir().write("venv/bin/python", "");
+        new FakeMsPython().install().select(resolvedEnvironment({ executable, name: "venv" }));
+        const w = world(YAML, { env: { PATH: "/usr/bin" } });
+        await when(w.kernel.connection.state, (s) => s.status === "connected");
+        await when(w.kernel.bundle.validated, (s) => s.status === "ready");
+        const expected = `${path.dirname(executable)}${path.delimiter}/usr/bin`;
+        expect(pathOf(w, "validate")).toBe(expected);
+
+        await w.run("databricks.bundle.deploy");
+        expect(pathOf(w, "deploy")).toBe(expected);
+        w.dispose();
+    });
+
+    it("leaves the extension host's PATH as it is without ms-python", async () => {
+        const w = world(YAML, { env: { PATH: "/usr/bin" } });
+        await when(w.kernel.connection.state, (s) => s.status === "connected");
+        await when(w.kernel.bundle.validated, (s) => s.status === "ready");
+        expect(pathOf(w, "validate")).toBe("/usr/bin");
+        w.dispose();
     });
 });

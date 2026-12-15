@@ -10,6 +10,7 @@ import type { ProcessRunner } from "../platform/process";
 import { setting, type Settings } from "../platform/settings";
 import type { StateStore } from "../platform/state";
 import { MutableState, type State } from "../platform/reactive";
+import { abortable } from "../platform/timers";
 import { noFileEvents, type FileEvents } from "../platform/fileEvents";
 import { noFileSearch, type FileSearch } from "../platform/fileSearch";
 import { memoryTerminalEnv, type TerminalEnvCollection } from "../platform/terminalEnv";
@@ -31,7 +32,7 @@ import {
     resolveConfigFile,
     type FileWatcher,
 } from "./connection/Profiles";
-import type { ChildEnvOptions, ExtensionInfo, Kernel } from "./feature";
+import type { ChildEnvOptions, ExtensionInfo, InterpreterSource, Kernel } from "./feature";
 import { capabilitiesOf, type Host } from "./host";
 import { projectConnectionSource, ProjectService } from "./project";
 import { hostMetadataReader } from "./project/hostMetadata";
@@ -109,7 +110,8 @@ export function createKernel(platform: KernelPlatform): Kernel & Disposable & { 
 
     let connection: ConnectionService | undefined;
     let guard: TargetGuard | undefined;
-    const buildEnv = (options: ChildEnvOptions = {}) => {
+    // `interpreter` only from the kernel's bundle envs: callers can't put another one on PATH.
+    const buildEnv = (options: ChildEnvOptions = {}, interpreter?: string) => {
         const current =
             options.connection === null
                 ? undefined
@@ -125,6 +127,7 @@ export function createKernel(platform: KernelPlatform): Kernel & Disposable & { 
             bundleVariables: options.bundleVariables,
             compute: options.compute,
             ...(options.bundleRoot !== undefined ? { bundleRoot: options.bundleRoot } : {}),
+            ...(interpreter !== undefined ? { interpreter } : {}),
         });
     };
 
@@ -192,6 +195,16 @@ export function createKernel(platform: KernelPlatform): Kernel & Disposable & { 
         log: platform.log.child("targetGuard"),
     });
     guard = targetGuard;
+    let interpreterSource: InterpreterSource | undefined;
+    /**
+     * Cancelling the command ends the wait for ms-python. A failed lookup fails the command, as
+     * in 2.x: falling back to the host's PATH would run another `python3` without saying so.
+     */
+    const bundleInterpreter = (root: string, signal?: AbortSignal) =>
+        interpreterSource === undefined
+            ? Promise.resolve(undefined)
+            : abortable(interpreterSource.executable(root), signal);
+
     // The only env for a bundle command that takes the session's token: decided again from
     // the disk right before the spawn, with nothing cached on top.
     const bundleEnv = async (
@@ -204,8 +217,10 @@ export function createKernel(platform: KernelPlatform): Kernel & Disposable & { 
             throw new Error("The target guard isn't ready");
         }
         const { bundle, signal, ...rest } = options;
+        // Before the guard: waiting for ms-python mustn't come between its check and the spawn.
+        const interpreter = await bundleInterpreter(bundle.root, signal);
         await guard.assertUsableNow(bundle.root, bundle.target, signal);
-        return buildEnv({ ...rest, bundleRoot: bundle.root });
+        return buildEnv({ ...rest, bundleRoot: bundle.root }, interpreter);
     };
 
     const bundleLog = new BundleLog(platform.bundleLogChannel ?? (() => silentChannel));
@@ -265,8 +280,20 @@ export function createKernel(platform: KernelPlatform): Kernel & Disposable & { 
         showLog: () => platform.showLog?.(),
         terminalEnvironment: platform.terminalEnvironment ?? memoryTerminalEnv(),
         configFile,
-        childEnv: buildEnv,
+        childEnv: (options) => buildEnv(options),
         bundleChildEnv: bundleEnv,
+        projectChildEnv: async ({ root, signal, ...rest }) =>
+            buildEnv(rest, await bundleInterpreter(root, signal)),
+        provideInterpreter: (source) => {
+            interpreterSource = source;
+            return {
+                dispose: () => {
+                    if (interpreterSource === source) {
+                        interpreterSource = undefined;
+                    }
+                },
+            };
+        },
         /** Detects the project, and resolves the connection once it has. */
         start: () => {
             project.start();

@@ -73,6 +73,12 @@ export interface ChildEnvOptions {
     readonly bundleRoot?: string;
 }
 
+/** Where bundle CLI calls get the project's selected Python interpreter: `features/python`'s ms-python. */
+export interface InterpreterSource {
+    /** The selected interpreter's executable for the project root; undefined without one. */
+    executable(root: string): Promise<string | undefined>;
+}
+
 /** The shared services. */
 export interface Kernel {
     readonly extension: ExtensionInfo;
@@ -128,6 +134,20 @@ export interface Kernel {
             readonly signal?: AbortSignal;
         },
     ): Promise<Record<string, string>>;
+    /**
+     * The environment of a bundle CLI call that doesn't pass the target guard,
+     * such as continuous sync: `childEnv`, with the project's selected Python
+     * interpreter first on PATH, as `bundleChildEnv` has it. Aborting it ends
+     * the wait for ms-python.
+     */
+    projectChildEnv(
+        options: ChildEnvOptions & { readonly root: string; readonly signal?: AbortSignal },
+    ): Promise<Record<string, string>>;
+    /**
+     * Gives bundle CLI calls the selected interpreter, until disposed. Without
+     * a source they get the extension host's PATH.
+     */
+    provideInterpreter(source: InterpreterSource): Disposable;
 }
 
 /** Commands registered through it are disposed with the feature. */
