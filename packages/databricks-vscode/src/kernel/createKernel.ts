@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { HttpClient } from "@databricks/sdk-core/http";
 import { setProduct } from "@databricks/sdk-core/clientinfo";
-import type { Disposable } from "../platform/event";
+import { Emitter, type Disposable } from "../platform/event";
 import type { ContextKeys } from "../platform/contextKeys";
 import { ExtensionDependencies, noExtensions, type ExtensionHost } from "../platform/extensions";
 import type { Logger } from "../platform/log";
@@ -196,6 +196,7 @@ export function createKernel(platform: KernelPlatform): Kernel & Disposable & { 
     });
     guard = targetGuard;
     let interpreterSource: InterpreterSource | undefined;
+    const interpreterChanged = new Emitter<string>();
     /**
      * Cancelling the command ends the wait for ms-python. A failed lookup fails the command, as
      * in 2.x: falling back to the host's PATH would run another `python3` without saying so.
@@ -228,6 +229,7 @@ export function createKernel(platform: KernelPlatform): Kernel & Disposable & { 
         project: project.snapshot,
         connection: connection.state,
         access: targetGuard.state,
+        interpreterChanged: interpreterChanged.event,
         cli,
         env: (c, inputs) =>
             bundleEnv({
@@ -286,8 +288,14 @@ export function createKernel(platform: KernelPlatform): Kernel & Disposable & { 
             buildEnv(rest, await bundleInterpreter(root, signal)),
         provideInterpreter: (source) => {
             interpreterSource = source;
+            const changes = source.onDidChange?.((root) => {
+                if (interpreterSource === source) {
+                    interpreterChanged.fire(root);
+                }
+            });
             return {
                 dispose: () => {
+                    changes?.dispose();
                     if (interpreterSource === source) {
                         interpreterSource = undefined;
                     }
@@ -308,6 +316,7 @@ export function createKernel(platform: KernelPlatform): Kernel & Disposable & { 
             compute.dispose();
             targetGuard.dispose();
             bundle.dispose();
+            interpreterChanged.dispose();
             bundleLog.dispose();
             unityGateway.dispose();
             connection?.dispose();

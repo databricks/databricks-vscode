@@ -6,7 +6,7 @@ import type {
     ScopeName,
 } from "../platform/commands";
 import type { ContextKey, ContextKeys, ContextValue } from "../platform/contextKeys";
-import { disposeAll, type Disposable } from "../platform/event";
+import { disposeAll, type Disposable, type Event } from "../platform/event";
 import { UserFacingError } from "../platform/errors";
 import type { ExtensionDependencies } from "../platform/extensions";
 import type { Logger } from "../platform/log";
@@ -77,6 +77,11 @@ export interface ChildEnvOptions {
 export interface InterpreterSource {
     /** The selected interpreter's executable for the project root; undefined without one. */
     executable(root: string): Promise<string | undefined>;
+    /**
+     * Fires with a project root whose executable is now another than earlier reads gave, so that its
+     * bundle is validated again.
+     */
+    readonly onDidChange?: Event<string>;
 }
 
 /** The shared services. */

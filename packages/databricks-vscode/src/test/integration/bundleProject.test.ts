@@ -426,6 +426,46 @@ describe("the selected Python interpreter, as bundle calls get it", () => {
         w.dispose();
     });
 
+    it("validates again once ms-python is ready, when it selected another interpreter by then", async () => {
+        const executable = tempDir().write("venv/bin/python", "");
+        const msPython = new FakeMsPython().install();
+        let ready!: () => void;
+        msPython.readyGate = new Promise((resolve) => (ready = resolve));
+        const w = world(YAML, { env: { PATH: "/usr/bin" } });
+        await when(w.kernel.connection.state, (s) => s.status === "connected");
+        await when(w.kernel.bundle.validated, (s) => s.status === "ready");
+        const validates = () =>
+            w.kernel.runner.calls.filter((c) => c.args[0] === "bundle" && c.args[1] === "validate");
+        expect(validates().map((c) => c.options.env?.PATH)).toEqual(["/usr/bin"]);
+
+        // A folder's `.venv`, auto-selected while ms-python's language server starts.
+        msPython.select(resolvedEnvironment({ executable, name: "venv" }));
+        ready();
+        await vi.waitFor(() => expect(validates()).toHaveLength(2));
+        expect(validates()[1]?.options.env?.PATH).toBe(
+            `${path.dirname(executable)}${path.delimiter}/usr/bin`,
+        );
+        w.dispose();
+    });
+
+    it("doesn't validate again once ms-python is ready, when the interpreter is the same", async () => {
+        const executable = tempDir().write("venv/bin/python", "");
+        const msPython = new FakeMsPython().install();
+        msPython.select(resolvedEnvironment({ executable, name: "venv" }));
+        let ready!: () => void;
+        msPython.readyGate = new Promise((resolve) => (ready = resolve));
+        const w = world(YAML, { env: { PATH: "/usr/bin" } });
+        await when(w.kernel.connection.state, (s) => s.status === "connected");
+        await when(w.kernel.bundle.validated, (s) => s.status === "ready");
+        ready();
+        await msPython.readyGate;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(
+            w.kernel.runner.calls.filter((c) => c.args[0] === "bundle" && c.args[1] === "validate"),
+        ).toHaveLength(1);
+        w.dispose();
+    });
+
     it("leaves the extension host's PATH as it is without ms-python", async () => {
         const w = world(YAML, { env: { PATH: "/usr/bin" } });
         await when(w.kernel.connection.state, (s) => s.status === "connected");

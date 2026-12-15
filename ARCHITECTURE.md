@@ -178,6 +178,10 @@ first on PATH, as 2.x's bundle commands did, because the CLI runs its Python
 steps with the first `python3` there. `features/python` gives the kernel the
 interpreter (`kernel.provideInterpreter`): ms-python's, which it starts to
 read, or in a session window the session's own (`DATABRICKS_VIRTUAL_ENV`).
+It reads ms-python's without waiting for it to be ready, which waits for its
+language server. In a folder ms-python has no selection for yet, it may
+select the folder's `.venv` only by then, so once it's ready, a bundle read
+with another interpreter is validated again.
 
 **Cross-feature calls.** An `internalCommand<A, R>` declared in `kernel/`
 carries both types, so the caller and the handler agree on them. It replaced
