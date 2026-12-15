@@ -414,6 +414,18 @@ describe("the selected Python interpreter, as bundle calls get it", () => {
         w.dispose();
     });
 
+    it("doesn't wait for ms-python to be ready, which waits for its language server", async () => {
+        const executable = tempDir().write("venv/bin/python", "");
+        const msPython = new FakeMsPython().install();
+        msPython.select(resolvedEnvironment({ executable, name: "venv" }));
+        msPython.readyGate = new Promise(() => {});
+        const w = world(YAML, { env: { PATH: "/usr/bin" } });
+        await when(w.kernel.connection.state, (s) => s.status === "connected");
+        await when(w.kernel.bundle.validated, (s) => s.status === "ready");
+        expect(pathOf(w, "validate")).toBe(`${path.dirname(executable)}${path.delimiter}/usr/bin`);
+        w.dispose();
+    });
+
     it("leaves the extension host's PATH as it is without ms-python", async () => {
         const w = world(YAML, { env: { PATH: "/usr/bin" } });
         await when(w.kernel.connection.state, (s) => s.status === "connected");

@@ -310,7 +310,7 @@ export const python: Feature = {
             kernel.provideInterpreter({
                 executable: async (root) => {
                     await selection;
-                    return msPython.executable(root);
+                    return msPython.startedExecutable(root);
                 },
             }),
         );

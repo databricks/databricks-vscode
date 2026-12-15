@@ -55,6 +55,8 @@ export class FakeMsPython {
     readonly adopted: { path: string; resource?: string }[] = [];
     /** While set, `updateActiveEnvironmentPath` waits for it: a selection ms-python is slow to apply. */
     updateGate?: Promise<void>;
+    /** While set, the API's `ready` is it: a language server that is slow to start. */
+    readyGate?: Promise<void>;
     private readonly activeChanged = new Emitter<{ id: string; path: string }>();
     private readonly executionChanged = new Emitter<unknown>();
 
@@ -68,7 +70,12 @@ export class FakeMsPython {
         // eslint-disable-next-line @typescript-eslint/no-this-alias -- the API's `known` getter reads the fake's list.
         const fake = this;
         return {
-            ready: Promise.resolve(),
+            get ready(): Promise<void> {
+                return fake.readyGate ?? Promise.resolve();
+            },
+            set ready(promise: Promise<void>) {
+                fake.readyGate = promise;
+            },
             settings: undefined as unknown,
             environments: {
                 getActiveEnvironmentPath: (resource?: { fsPath: string }) => {

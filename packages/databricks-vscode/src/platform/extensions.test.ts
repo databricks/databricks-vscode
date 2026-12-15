@@ -126,6 +126,15 @@ describe("ExtensionDependencies", () => {
         expect(await api).toEqual({});
     });
 
+    it("resolves once it has started, without waiting for ready, when asked", async () => {
+        const dep = extensionDependency("ms-python.python", "Python", {
+            ready: () => new Promise<void>(() => {}),
+        });
+        const s = service();
+        s.add(dep.id, {});
+        expect(await s.extensions.activate(dep, { ready: false })).toEqual({});
+    });
+
     it("uses one that starts but doesn't get ready, and logs a warning", async () => {
         const dep = extensionDependency("ms-python.python", "Python", {
             ready: () => Promise.reject(new Error("Launching Jedi language server failed")),
