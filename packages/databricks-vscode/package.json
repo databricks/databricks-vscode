@@ -1517,12 +1517,12 @@
                 },
                 {
                     "command": "databricks.connection.attachClusterQuickPick",
-                    "when": "view == configurationView && viewItem =~ /^databricks.configuration.cluster.*$/ && !databricks.context.bundle.busy && !databricks.context.host.fixedCompute",
+                    "when": "view == configurationView && viewItem =~ /^databricks.configuration.cluster.*$/ && !databricks.context.host.fixedCompute",
                     "group": "inline@2"
                 },
                 {
                     "command": "databricks.connection.attachClusterQuickPick",
-                    "when": "view == configurationView && viewItem =~ /^databricks.configuration.cluster.*$/ && !databricks.context.bundle.busy && !databricks.context.host.fixedCompute",
+                    "when": "view == configurationView && viewItem =~ /^databricks.configuration.cluster.*$/ && !databricks.context.host.fixedCompute",
                     "group": "navigation@2"
                 },
                 {
