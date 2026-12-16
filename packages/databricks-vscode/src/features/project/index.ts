@@ -4,6 +4,7 @@ import type { Feature } from "../../kernel/feature";
 import type { ProjectService } from "../../kernel/project/ProjectService";
 import { when } from "../../platform/reactive";
 import { setting } from "../../platform/settings";
+import { GET_PROJECT_STATE } from "./actions";
 import { LocalFolderSection, SELECT_PROJECT } from "./LocalFolderSection";
 import { selectActiveProjectFolder } from "./ProjectCommands";
 import { selectTarget } from "./TargetCommands";
@@ -30,6 +31,8 @@ const SEARCH_FOLLOW_SYMLINKS = setting<boolean>("search", "followSymlinks", true
  * The bundle project (SHELL-01 to SHELL-03, SHELL-06): the Local Folder and
  * Target rows, the project and target pickers, and the welcome content while
  * no project is detected, including the legacy-project notice. Project scope.
+ * Also the `databricks_get_project_state` tool, which reports the window's
+ * connection, project, compute and sync to agents.
  */
 export const project: Feature = {
     id: "project",
@@ -41,7 +44,8 @@ export const project: Feature = {
         LEGACY_PROJECT,
     ],
     telemetryEvents: PROJECT_EVENTS,
-    session: { [SELECT_PROJECT]: "same", [SELECT_TARGET]: "same" },
+    // The state tool reports the session's connection and compute there, as the views do.
+    session: { [SELECT_PROJECT]: "same", [SELECT_TARGET]: "same", [GET_PROJECT_STATE.id]: "same" },
 
     register(ctx) {
         const { project: service, contextKeys } = ctx.kernel;
@@ -51,6 +55,7 @@ export const project: Feature = {
             ),
         );
         ctx.commands.register(SELECT_TARGET, (p) => selectTarget(p, service), { scope: "project" });
+        ctx.actions.register(GET_PROJECT_STATE);
         ctx.whileProjectSession((session) => {
             const host = () => ctx.kernel.connection.connection?.host;
             const { targetAccess } = ctx.kernel;

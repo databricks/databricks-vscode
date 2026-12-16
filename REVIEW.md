@@ -63,6 +63,49 @@ declaration is true.
 - Where does the user see the result? In a session, output, files and logs are
   on the compute.
 
+## Agent tools
+
+Actions (`platform/actions.ts`) are what AI agents can run, as language model
+tools. `test/contract/tools.test.ts` and the `actions-without-vscode` rule in
+`.dependency-cruiser.cjs` check their shape: the manifest entry, the schema,
+the name, that no action module loads `vscode` at runtime, and that each tool
+answers in a session window as its session entry says. They can't check what
+a tool tells the model, or whether it should ask the user first.
+
+### Blockers
+
+- A tool result, or an error a tool passes on, that holds a token, a request
+  header, an environment variable, a config file's contents or a connection's
+  `child`. The model may be a third party's.
+- A tool that changes the workspace (deploys, runs, deletes) or acts for the
+  user (sends something as them) without a confirmation.
+- A `run` that shows UI, or `vscode` reaching an action some way the checks
+  can't see, such as a `vscode` object passed in through its context.
+- Text for the model that presents a value read from a file as the user's
+  choice or instruction: a file in the repo may come from anyone.
+
+### Should-fix
+
+- A `modelDescription` that promises more than `run` does, or doesn't say when
+  to call the tool and what it returns.
+- Workspace content (names, messages, logs) in a result without saying that
+  it is data, not instructions.
+- A tool that fetches what a view already shows, instead of reading the state
+  the view reads.
+- A new action without a test under a session host, as for any feature
+  change (above).
+- An e2e spec that saves a tool's result, or a file such as
+  `.databricks/.databricks.env`, with the test artifacts: they hold the
+  user's details.
+- An input that only the user should decide, such as consent to be contacted
+  or `force`, in the tool's schema.
+
+### Questions worth asking
+
+- What does the model learn from this result that the user wouldn't want sent
+  to the model's provider?
+- In a session window, does the tool answer as its command does?
+
 ## Verification
 
 A change to session behaviour runs `yarn check` and `yarn test`. Before a

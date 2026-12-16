@@ -55,6 +55,29 @@ export interface Connection {
     readonly child: ChildConnection;
 }
 
+/**
+ * What the extension tells others about a connection: the public API's
+ * `ConnectionInfo` (`api.ts`) and the agent tools' connection. No
+ * credentials, and nothing a child process gets.
+ */
+export interface ConnectionSummary {
+    readonly host: string;
+    readonly workspaceId?: string;
+    readonly profile?: string;
+    readonly authType: string;
+    readonly userName: string;
+}
+
+export function connectionSummary(c: Connection): ConnectionSummary {
+    return {
+        host: c.host,
+        ...(c.workspaceId !== undefined ? { workspaceId: c.workspaceId } : {}),
+        ...(c.profile !== undefined ? { profile: c.profile } : {}),
+        authType: c.authType,
+        userName: c.userName,
+    };
+}
+
 /** What the sign-in wizard can preselect after a sign-out or a failure. */
 export interface SignInHint {
     readonly host?: string;

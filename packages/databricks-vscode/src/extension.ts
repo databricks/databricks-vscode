@@ -6,7 +6,7 @@ import { BUNDLE_LOG_CHANNEL_NAME } from "./kernel/bundle/BundleLog";
 import { BUNDLE_BUSY } from "./kernel/bundle/BundleOperations";
 import { CONFIGURE_LOGIN } from "./kernel/connection/commands";
 import { createKernel } from "./kernel/createKernel";
-import { registerFeatures, startFeatures } from "./kernel/feature";
+import { registerFeatures, startFeatures, type ActionContext } from "./kernel/feature";
 import {
     capabilityContextValues,
     computeHostWarning,
@@ -18,8 +18,10 @@ import {
     COMMAND_EXECUTION,
     createTelemetry,
     EXTENSION_ACTIVATION,
+    TOOL_INVOCATION,
     toUserMetadata,
 } from "./kernel/telemetry";
+import { ActionRegistry } from "./platform/actions";
 import { checkArchitecture, packageMetadata } from "./platform/architecture";
 import { CommandRegistry } from "./platform/commands";
 import { ContextKeys } from "./platform/contextKeys";
@@ -34,6 +36,7 @@ import {
     vscodeExtensions,
     vscodeFileEvents,
     vscodeFileSearch,
+    vscodeLanguageModelTools,
     workspaceFolders,
 } from "./platform/workspace";
 
@@ -104,6 +107,11 @@ export function activate(context: vscode.ExtensionContext): PublicApi | undefine
         (execution) => telemetry.record(COMMAND_EXECUTION, execution),
         log.child("commands"),
     );
+    const actions = new ActionRegistry<ActionContext>(
+        vscodeLanguageModelTools,
+        (invocation) => telemetry.record(TOOL_INVOCATION, invocation),
+        log.child("tools"),
+    );
     context.subscriptions.push(
         registry.defineScope("connection", {
             current: () => kernel.connection.connection,
@@ -164,6 +172,7 @@ export function activate(context: vscode.ExtensionContext): PublicApi | undefine
     const registered = registerFeatures(FEATURES, {
         kernel,
         registry,
+        actions,
         sections,
         telemetry,
         log,

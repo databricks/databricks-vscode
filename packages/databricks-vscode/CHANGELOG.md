@@ -2,6 +2,10 @@
 
 ## packages/databricks-vscode
 
+### New
+
+- **AI agents can read the extension's state.** In GitHub Copilot's agent mode, the "Get Databricks project state" tool (`#databricksProjectState`) tells the agent which workspace, user and profile this window is signed in with, the bundle project and its target, and the compute code runs on, as the Connection and Project views show them. It also names the Workspace file system and Unity Catalog views when you can open them, so the agent can point you to them. It doesn't contact the workspace, and it never passes on tokens or other credentials.
+
 ### Fixed
 
 - On a unified host, a bundle target that names its workspace with `workspace.profile`, and has no `?o=` in its `workspace.host`, could connect to another workspace on that host: a profile saved for the target for that other workspace took precedence. It now connects to the workspace its `workspace.profile` names.

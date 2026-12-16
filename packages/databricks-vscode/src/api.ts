@@ -7,7 +7,10 @@ import type {
 } from "@databricks/databricks-vscode-types";
 import { Uri, type Disposable } from "vscode";
 import type { Kernel } from "./kernel/feature";
-import type { ConnectionState as KernelConnectionState } from "./kernel/connection/ConnectionService";
+import {
+    connectionSummary,
+    type ConnectionState as KernelConnectionState,
+} from "./kernel/connection/ConnectionService";
 import { Emitter } from "./platform/event";
 
 export type { PublicApi };
@@ -53,15 +56,7 @@ export function createPublicApi(
 
     const connection = (): ConnectionInfo | undefined => {
         const c = kernel.connection.connection;
-        return c === undefined
-            ? undefined
-            : {
-                  host: c.host,
-                  ...(c.workspaceId !== undefined ? { workspaceId: c.workspaceId } : {}),
-                  ...(c.profile !== undefined ? { profile: c.profile } : {}),
-                  authType: c.authType,
-                  userName: c.userName,
-              };
+        return c === undefined ? undefined : connectionSummary(c);
     };
 
     const getAuthHeaders = async (): Promise<Record<string, string>> => {
