@@ -1,4 +1,5 @@
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
 /**
@@ -104,6 +105,25 @@ export function getEscapedCommandAndArgs(
         };
     }
     return { cmd: command, args };
+}
+
+/**
+ * The name `env` has the variable under: Windows matches it without regard to
+ * case, and a second spelling would be a second variable to the child.
+ */
+export function envKey(
+    env: Readonly<Record<string, string | undefined>>,
+    name: string,
+    platform: NodeJS.Platform = process.platform,
+): string {
+    return platform === "win32"
+        ? (Object.keys(env).find((k) => k.toUpperCase() === name) ?? name)
+        : name;
+}
+
+/** `path` with `platform`'s separators and PATH delimiter. */
+export function platformPath(platform: NodeJS.Platform = process.platform): typeof path.posix {
+    return platform === "win32" ? path.win32 : path.posix;
 }
 
 export interface RunResult {

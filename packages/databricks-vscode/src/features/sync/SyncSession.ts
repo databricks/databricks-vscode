@@ -29,6 +29,9 @@ export interface TaskRunner {
 interface SyncRun {
     readonly terminal: SyncTerminal;
     readonly connection: Connection;
+    /** Ends the wait for the CLI's environment, which waits for ms-python. */
+    readonly abort: AbortController;
+    env?: Record<string, string>;
     process?: ProcessHandle;
     execution?: TaskExecution;
     ended: boolean;
@@ -39,9 +42,9 @@ interface SyncRun {
  * `bundle sync --watch`, shown in the task "databricks: sync". Ported from
  * the old `CodeSynchronizer` and `SyncTasks`.
  *
- * The CLI runs on the process seam with `childEnv`, so it authenticates
- * with the connection's profile and gets the
- * variable overrides. Stopping kills its process group and terminates the
+ * The CLI runs on the process seam with `projectChildEnv`, so it
+ * authenticates with the connection's profile and gets the variable
+ * overrides and the project's selected Python interpreter. Stopping kills its process group and terminates the
  * task this session started; it disposes no other terminal (the old
  * `SyncTask.killAll` disposed every terminal named "sync").
  */
@@ -68,8 +71,9 @@ export class SyncSession implements Disposable {
 
     /**
      * Starts `bundle sync --watch` (`--full` too, when asked) in a new task.
-     * A sync that already runs is left alone. Resolves once the task runs;
-     * the CLI starts when its terminal opens.
+     * A sync that already runs is left alone. Resolves once the task runs,
+     * after the CLI's environment, which can wait for ms-python; the CLI
+     * starts when its terminal opens.
      */
     async start(connection: Connection, full: boolean): Promise<void> {
         if (this.disposed || (this.run !== undefined && !this.run.ended)) {
@@ -78,9 +82,35 @@ export class SyncSession implements Disposable {
         // The ended run's terminal may still be on screen; its listeners can go.
         this.run?.terminal.dispose();
         const terminal = new SyncTerminal();
-        const run: SyncRun = { terminal, connection, ended: false };
+        const run: SyncRun = { terminal, connection, abort: new AbortController(), ended: false };
         this.run = run;
         this.setStatus(run, { state: "IN_PROGRESS" });
+        const { kernel, session } = this;
+        try {
+            // Before the task, so the CLI still starts as soon as its terminal opens.
+            run.env = await kernel.projectChildEnv({
+                connection,
+                cli: true,
+                bundleVariables: kernel.project.variables.value,
+                ...bundleCompute(
+                    kernel.project.overrides.value,
+                    kernel.capabilities.compute === "perTarget",
+                ),
+                bundleRoot: session.project.root,
+                root: session.project.root,
+                signal: run.abort.signal,
+            });
+        } catch (e) {
+            if (run.ended) {
+                return;
+            }
+            this.log.error("Can't start the sync", e);
+            this.end(run, { state: "ERROR", reason: errorMessage(e) });
+            throw e;
+        }
+        if (run.ended) {
+            return;
+        }
         const subscriptions = [
             terminal.onDidOpen(() => this.spawn(run, full)),
             terminal.onDidCloseByUser(() => this.end(run, { state: "STOPPED" })),
@@ -106,7 +136,7 @@ export class SyncSession implements Disposable {
     }
 
     private spawn(run: SyncRun, full: boolean) {
-        if (run.ended || run.process !== undefined) {
+        if (run.ended || run.process !== undefined || run.env === undefined) {
             return;
         }
         const { kernel, session } = this;
@@ -134,16 +164,7 @@ export class SyncSession implements Disposable {
                 session.target,
                 {
                     cwd: session.project.root,
-                    env: kernel.childEnv({
-                        connection: run.connection,
-                        cli: true,
-                        bundleVariables: kernel.project.variables.value,
-                        ...bundleCompute(
-                            kernel.project.overrides.value,
-                            kernel.capabilities.compute === "perTarget",
-                        ),
-                        bundleRoot: session.project.root,
-                    }),
+                    env: run.env,
                     onStdoutLine: (line) => read(readStdoutLine(line)),
                     onStderrLine: (line) => read(readStderrLine(line)),
                 },
@@ -179,6 +200,7 @@ export class SyncSession implements Disposable {
             return;
         }
         run.ended = true;
+        run.abort.abort();
         run.process?.kill();
         run.terminal.exit(exitCode);
         run.execution?.terminate();

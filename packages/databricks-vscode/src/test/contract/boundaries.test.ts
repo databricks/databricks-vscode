@@ -70,6 +70,10 @@ const FIXTURES: { file: string; source: string; breaks?: string }[] = [
         source: `import {type Uri} from "vscode"; export type B = Uri;`,
     },
     {
+        file: "src/features/one/actions.test.ts",
+        source: `import {window} from "vscode"; import "../../kernel/k"; export {window};`,
+    },
+    {
         file: "src/features/one/f.test.ts",
         source: `import "../two/g"; import "../../test-support/fake"; import "../../extension"; import "node:child_process";`,
     },
@@ -118,6 +122,21 @@ const FIXTURES: { file: string; source: string; breaks?: string }[] = [
         file: "src/features/one/toBootstrap.ts",
         source: `import "../../extension";`,
         breaks: "bootstrap-only-from-root",
+    },
+    {
+        file: "src/features/one/actions.ts",
+        source: `import type {Uri} from "vscode"; export type D = Uri;`,
+        breaks: "actions-without-vscode",
+    },
+    {
+        file: "src/features/two/actions/spec.ts",
+        source: `import "../../../platform/workspace";`,
+        breaks: "actions-without-vscode",
+    },
+    {
+        file: "src/platform/actions.ts",
+        source: `import type {Uri} from "vscode"; export type E = Uri;`,
+        breaks: "actions-without-vscode",
     },
     {
         file: "src/features/one/spawns.ts",

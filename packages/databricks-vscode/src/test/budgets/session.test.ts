@@ -103,7 +103,7 @@ describe("session budgets", () => {
         s.dispose();
     });
 
-    it("starts only ms-python of the extension pack, for the Python rows of a development target, and nothing more for production", async () => {
+    it("starts only ms-python of the extension pack, for the bundle calls' interpreter and the Python rows, and nothing more for production", async () => {
         const pack = installExtensionPack();
         const s = await setup();
         await s.ready("dev");

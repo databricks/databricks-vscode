@@ -1,7 +1,6 @@
 import { constants } from "node:fs";
 import { access, realpath, stat } from "node:fs/promises";
-import path from "node:path";
-import type { ProcessRunner } from "../../platform/process";
+import { envKey, platformPath, type ProcessRunner } from "../../platform/process";
 import { setting, type Settings } from "../../platform/settings";
 
 const COPILOT_BINARY = "copilot";
@@ -187,19 +186,4 @@ async function isExecutableFile(file: string, platform: NodeJS.Platform): Promis
     } catch {
         return false;
     }
-}
-
-/** The name `env` has the variable under: Windows matches it without regard to case. */
-function envKey(
-    env: Readonly<Record<string, string | undefined>>,
-    name: string,
-    platform: NodeJS.Platform,
-): string {
-    return platform === "win32"
-        ? (Object.keys(env).find((k) => k.toUpperCase() === name) ?? name)
-        : name;
-}
-
-function platformPath(platform: NodeJS.Platform): typeof path.posix {
-    return platform === "win32" ? path.win32 : path.posix;
 }

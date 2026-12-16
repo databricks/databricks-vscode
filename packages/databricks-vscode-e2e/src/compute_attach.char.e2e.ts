@@ -65,11 +65,12 @@ describe("Attach compute", async function () {
 
     it("should start on serverless compute, the default when nothing is chosen", async () => {
         await browser.waitUntil(
-            async () => (await getConfigurationItem("serverless")) !== undefined,
+            async () =>
+                (await (await getConfigurationItem("compute"))?.getDescription()) === "Serverless",
             {
                 timeout: 60_000,
                 interval: 1_000,
-                timeoutMsg: 'The "Serverless" row never showed',
+                timeoutMsg: 'The "Compute: Serverless" row never showed',
             },
         );
     });

@@ -1,11 +1,18 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { internalCommand } from "../platform/commands";
 import { MutableState } from "../platform/reactive";
-import { fakeFeatureHost, fakeKernel, fakeLog } from "../test-support/fakes";
+import { fakeFeatureHost, fakeKernel, fakeLog, invokeTool } from "../test-support/fakes";
 import { SERVERLESS_SESSION } from "../test-support/sessionEnv";
 import { host as vscode } from "../test-support/vscode";
 import type { Connection, ConnectionState } from "./connection/ConnectionService";
-import { bindToConnection, bindToProjectSession, registerFeatures, type Feature } from "./feature";
+import {
+    bindToConnection,
+    bindToProjectSession,
+    registerFeatures,
+    type Feature,
+    type FeatureAction,
+} from "./feature";
 import type { Project } from "./project/ProjectService";
 
 const project = (root: string): Project => ({
@@ -156,5 +163,87 @@ describe("registerFeatures, and a feature's session entries", () => {
             { message: "Open a Databricks project first.", actions: [] },
         ]);
         expect(await run(INTERNAL.id)).toBe("ran");
+    });
+});
+
+describe("registerFeatures, and a feature's actions", () => {
+    const input = z.object({});
+    /** An action whose tool reports what its context gave it. */
+    const action = (id: string, name: string): FeatureAction<typeof input, string> => ({
+        id,
+        input,
+        run: async (_input, { kernel, signal }) =>
+            `${kernel.capabilities.identity}${signal.aborted ? ", aborted" : ""}`,
+        tool: {
+            name,
+            displayName: name,
+            modelDescription: "Probes.",
+            userDescription: "Probes.",
+            toolReferenceName: name,
+            invocationMessage: "Probing",
+            result: (text) => text,
+        },
+    });
+    const probe: Feature = {
+        id: "probe",
+        session: {
+            "probe.off": { unavailable: "It can't run here.", instead: "Do this instead." },
+            "probe.on": "same",
+        },
+        register(ctx) {
+            ctx.actions.register(action("probe.off", "probe_off"));
+            ctx.actions.register(action("probe.on", "probe_on"));
+        },
+    };
+
+    beforeEach(() => vscode.reset());
+
+    it("registers each action's tool, which runs with the kernel", async () => {
+        const fake = fakeFeatureHost(fakeKernel());
+        const [registered] = registerFeatures([probe], fake.host);
+
+        expect(registered!.actionIds).toEqual(["probe.off", "probe.on"]);
+        await expect(invokeTool("probe_on")).resolves.toBe("profiles");
+        await expect(invokeTool("probe_off")).resolves.toBe("profiles");
+        expect(fake.invocations.map((i) => [i.tool, i.success])).toEqual([
+            ["probe_on", true],
+            ["probe_off", true],
+        ]);
+    });
+
+    it("refuses, in a session window, an action the feature declares unavailable there, with why and what to do instead", async () => {
+        const fake = fakeFeatureHost(fakeKernel({ host: SERVERLESS_SESSION }));
+        registerFeatures([probe], fake.host);
+
+        await expect(invokeTool("probe_off")).rejects.toThrow(
+            /^It can't run here\. Do this instead\.$/,
+        );
+        await expect(invokeTool("probe_on")).resolves.toBe("session");
+        // An agent's refusal is its tool call's answer, not a notification.
+        expect(vscode.errors).toEqual([]);
+        expect(fake.invocations.map((i) => i.errorCode)).toEqual([
+            "UNAVAILABLE_IN_SESSION",
+            undefined,
+        ]);
+    });
+
+    it("unregisters the tools of a feature that fails to register", () => {
+        const fake = fakeFeatureHost(fakeKernel());
+        const [registered] = registerFeatures(
+            [
+                {
+                    id: "broken",
+                    register(ctx) {
+                        ctx.actions.register(action("broken.on", "broken_on"));
+                        throw new Error("broken");
+                    },
+                },
+            ],
+            fake.host,
+        );
+
+        expect(registered!.error).toBeDefined();
+        expect(vscode.tools.size).toBe(0);
+        expect(fake.host.actions.registered()).toEqual([]);
     });
 });
