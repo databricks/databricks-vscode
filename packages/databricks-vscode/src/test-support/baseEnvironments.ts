@@ -1,16 +1,17 @@
 /**
- * The entries of `databricks environments list-workspace-base-environments
- * --output json` (CLI 1.31.0), without `spec.dependencies`: GPU ones first,
- * then CPU ones, in the CLI's order.
+ * A made-up listing of workspace base environments, in the shape of the JSON
+ * array the CLI's base-environment listing returns (without
+ * `spec.dependencies`): GPU ones first, then CPU ones. The names and versions
+ * are placeholders.
  */
 export const BASE_ENVIRONMENTS = [
-    baseEnvironment("GPU", "AI Latest", "databricks_ai", "6", true),
-    baseEnvironment("GPU", "AI v6", "databricks_ai_v6", "6"),
-    baseEnvironment("GPU", "AI v5", "databricks_ai_v5", "5"),
-    baseEnvironment("GPU", "AI v4", "databricks_ai_v4", "4"),
-    baseEnvironment("CPU", "ML Latest", "databricks_ml", "6"),
-    baseEnvironment("CPU", "ML v6", "databricks_ml_v6", "6"),
-    baseEnvironment("CPU", "ML v5", "databricks_ml_v5", "5"),
+    baseEnvironment("GPU", "Example GPU Latest", "databricks_example_gpu", "3", true),
+    baseEnvironment("GPU", "Example GPU 3", "databricks_example_gpu_3", "3"),
+    baseEnvironment("GPU", "Example GPU 2", "databricks_example_gpu_2", "2"),
+    baseEnvironment("GPU", "Example GPU 1", "databricks_example_gpu_1", "1"),
+    baseEnvironment("CPU", "Example CPU Latest", "databricks_example_cpu", "3"),
+    baseEnvironment("CPU", "Example CPU 3", "databricks_example_cpu_3", "3"),
+    baseEnvironment("CPU", "Example CPU 2", "databricks_example_cpu_2", "2"),
 ];
 
 function baseEnvironment(

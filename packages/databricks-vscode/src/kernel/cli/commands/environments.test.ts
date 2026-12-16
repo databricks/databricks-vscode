@@ -532,14 +532,14 @@ describe("listWorkspaceBaseEnvironments", () => {
         const environments = await listWorkspaceBaseEnvironments(cli, { cwd: "/tmp", env: {} });
         expect(environments).toHaveLength(7);
         expect(environments[0]).to.deep.equal({
-            name: "workspace-base-environments/databricks_ai",
-            displayName: "AI Latest",
+            name: "workspace-base-environments/databricks_example_gpu",
+            displayName: "Example GPU Latest",
             type: "GPU",
             isDefault: true,
         });
         expect(environments[6]).to.deep.equal({
-            name: "workspace-base-environments/databricks_ml_v5",
-            displayName: "ML v5",
+            name: "workspace-base-environments/databricks_example_cpu_2",
+            displayName: "Example CPU 2",
             type: "CPU",
             isDefault: false,
         });

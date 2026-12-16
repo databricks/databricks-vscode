@@ -604,7 +604,12 @@ describe("the SSH tunnel's base environment step (SSH-01)", () => {
         const { started } = await toStep(s, SERVERLESS_LABEL);
         expect(vscode.quickInputs[0]!.disposed).toBe(true);
         expect(s.picker().placeholder).toBe("Default keeps the serverless environment as it is");
-        expect(s.labels()).toEqual([DEFAULT_BASE_ENVIRONMENT_LABEL, "ML Latest", "ML v6", "ML v5"]);
+        expect(s.labels()).toEqual([
+            DEFAULT_BASE_ENVIRONMENT_LABEL,
+            "Example CPU Latest",
+            "Example CPU 3",
+            "Example CPU 2",
+        ]);
         expect(s.picker().items[0]!.description).toBe("No base environment");
         expect(s.picker().activeItems.map((i) => i.label)).toEqual([
             DEFAULT_BASE_ENVIRONMENT_LABEL,
@@ -615,9 +620,9 @@ describe("the SSH tunnel's base environment step (SSH-01)", () => {
                 .items.slice(1)
                 .map((i) => [i.description, i.detail]),
         ).toEqual([
-            ["Databricks-provided", "workspace-base-environments/databricks_ml"],
-            ["Databricks-provided", "workspace-base-environments/databricks_ml_v6"],
-            ["Databricks-provided", "workspace-base-environments/databricks_ml_v5"],
+            ["Databricks-provided", "workspace-base-environments/databricks_example_cpu"],
+            ["Databricks-provided", "workspace-base-environments/databricks_example_cpu_3"],
+            ["Databricks-provided", "workspace-base-environments/databricks_example_cpu_2"],
         ]);
         // Listed with the connection's environment, outside any bundle.
         const [call] = listingCalls(s);
@@ -633,10 +638,10 @@ describe("the SSH tunnel's base environment step (SSH-01)", () => {
         const { started } = await toStep(s, GPU_1);
         expect(s.labels()).toEqual([
             DEFAULT_BASE_ENVIRONMENT_LABEL,
-            "AI Latest",
-            "AI v6",
-            "AI v5",
-            "AI v4",
+            "Example GPU Latest",
+            "Example GPU 3",
+            "Example GPU 2",
+            "Example GPU 1",
         ]);
         s.picker().hide();
         await started.catch(() => {});
@@ -645,22 +650,22 @@ describe("the SSH tunnel's base environment step (SSH-01)", () => {
     it("passes the chosen environment to ssh connect, and logs it", async () => {
         const s = await listing();
         let { started } = await toStep(s, SERVERLESS_LABEL);
-        s.picker().accept("ML v5");
+        s.picker().accept("Example CPU 2");
         await started;
         expect(vscode.terminals[0]!.sent[0]).toMatch(
-            / ssh connect --ide=vscode --auto-approve --base-environment=workspace-base-environments\/databricks_ml_v5$/,
+            / ssh connect --ide=vscode --auto-approve --base-environment=workspace-base-environments\/databricks_example_cpu_2$/,
         );
         expect(s.picker().disposed).toBe(true);
 
         vscode.quickInputs.length = 0;
         ({ started } = await toStep(s, GPU_1));
-        s.picker().accept("AI v5");
+        s.picker().accept("Example GPU 2");
         await started;
         expect(vscode.terminals[1]!.sent[0]).toMatch(
-            / ssh connect --ide=vscode --auto-approve --accelerator=GPU_1xA10 --base-environment=workspace-base-environments\/databricks_ai_v5$/,
+            / ssh connect --ide=vscode --auto-approve --accelerator=GPU_1xA10 --base-environment=workspace-base-environments\/databricks_example_gpu_2$/,
         );
         expect(s.fake.log.entries.map((e) => e.message)).toContain(
-            "Started the SSH tunnel on serverless (GPU_1xA10) with base environment workspace-base-environments/databricks_ai_v5",
+            "Started the SSH tunnel on serverless (GPU_1xA10) with base environment workspace-base-environments/databricks_example_gpu_2",
         );
     });
 
@@ -673,10 +678,10 @@ describe("the SSH tunnel's base environment step (SSH-01)", () => {
             activate: async () => undefined,
         });
         const { started } = await toStep(s, SERVERLESS_LABEL);
-        s.picker().accept("ML v6");
+        s.picker().accept("Example CPU 3");
         await started;
         expect(vscode.terminals[0]!.sent[0]).toMatch(
-            / ssh connect --ide=cursor --auto-approve --base-environment=workspace-base-environments\/databricks_ml_v6$/,
+            / ssh connect --ide=cursor --auto-approve --base-environment=workspace-base-environments\/databricks_example_cpu_3$/,
         );
     });
 
@@ -801,11 +806,16 @@ describe("the SSH tunnel's base environment step (SSH-01)", () => {
         slow.resolve();
         await vi.waitFor(() => expect(vscode.quickInputs).toHaveLength(2));
         expect(vscode.quickInputs[0]!.disposed).toBe(true);
-        expect(s.labels()).toEqual([DEFAULT_BASE_ENVIRONMENT_LABEL, "ML Latest", "ML v6", "ML v5"]);
-        s.picker().accept("ML Latest");
+        expect(s.labels()).toEqual([
+            DEFAULT_BASE_ENVIRONMENT_LABEL,
+            "Example CPU Latest",
+            "Example CPU 3",
+            "Example CPU 2",
+        ]);
+        s.picker().accept("Example CPU Latest");
         await started;
         expect(vscode.terminals[0]!.sent[0]).toMatch(
-            / --auto-approve --base-environment=workspace-base-environments\/databricks_ml$/,
+            / --auto-approve --base-environment=workspace-base-environments\/databricks_example_cpu$/,
         );
     });
 

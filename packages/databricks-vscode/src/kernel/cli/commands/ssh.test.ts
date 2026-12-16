@@ -39,7 +39,7 @@ describe("the ssh connect command", () => {
             sshConnectArgs(
                 {
                     kind: "serverless",
-                    baseEnvironment: "workspace-base-environments/databricks_ml_v5",
+                    baseEnvironment: "workspace-base-environments/databricks_example_cpu_2",
                 },
                 "vscode",
             ),
@@ -48,14 +48,14 @@ describe("the ssh connect command", () => {
             "connect",
             "--ide=vscode",
             "--auto-approve",
-            "--base-environment=workspace-base-environments/databricks_ml_v5",
+            "--base-environment=workspace-base-environments/databricks_example_cpu_2",
         ]);
         expect(
             sshConnectArgs(
                 {
                     kind: "serverless",
                     accelerator: "GPU_1xA10",
-                    baseEnvironment: "workspace-base-environments/databricks_ai_v5",
+                    baseEnvironment: "workspace-base-environments/databricks_example_gpu_2",
                 },
                 "vscode",
             ),
@@ -65,12 +65,12 @@ describe("the ssh connect command", () => {
             "--ide=vscode",
             "--auto-approve",
             "--accelerator=GPU_1xA10",
-            "--base-environment=workspace-base-environments/databricks_ai_v5",
+            "--base-environment=workspace-base-environments/databricks_example_gpu_2",
         ]);
     });
 
     it.each([
-        "databricks_ml_v5",
+        "databricks_example_cpu_2",
         "workspace-base-environments/",
         "workspace-base-environments/a b",
         "workspace-base-environments/x; rm -rf ~",
@@ -104,17 +104,19 @@ describe("the ssh connect command", () => {
         expect(
             describeSshCompute({
                 kind: "serverless",
-                baseEnvironment: "workspace-base-environments/databricks_ml_v5",
+                baseEnvironment: "workspace-base-environments/databricks_example_cpu_2",
             }),
-        ).toBe("serverless with base environment workspace-base-environments/databricks_ml_v5");
+        ).toBe(
+            "serverless with base environment workspace-base-environments/databricks_example_cpu_2",
+        );
         expect(
             describeSshCompute({
                 kind: "serverless",
                 accelerator: "GPU_1xA10",
-                baseEnvironment: "workspace-base-environments/databricks_ai_v5",
+                baseEnvironment: "workspace-base-environments/databricks_example_gpu_2",
             }),
         ).toBe(
-            "serverless (GPU_1xA10) with base environment workspace-base-environments/databricks_ai_v5",
+            "serverless (GPU_1xA10) with base environment workspace-base-environments/databricks_example_gpu_2",
         );
         expect(describeSshCompute({ kind: "serverless", baseEnvironment: "./env.yaml" })).toBe(
             "serverless",
