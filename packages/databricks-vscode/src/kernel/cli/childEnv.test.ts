@@ -438,3 +438,44 @@ describe("certificate and proxy variables, by environment", () => {
         },
     );
 });
+
+describe("the selected interpreter, for bundle calls", () => {
+    it("puts the interpreter's folder first on PATH, so the CLI's Python steps run it", () => {
+        const env = childEnv(
+            {
+                ...common,
+                base,
+                cli: { extensionVersion: "3.0.0" },
+                interpreter: "/project/.venv/bin/python",
+            },
+            "darwin",
+        );
+        expect(env.PATH).toBe("/project/.venv/bin:/usr/bin");
+    });
+
+    it("on Windows, prepends to the PATH variable under the case it has, without adding a second one", () => {
+        const env = childEnv(
+            {
+                ...common,
+                base: { Path: "C:\\Windows\\system32" },
+                cli: { extensionVersion: "3.0.0" },
+                interpreter: "C:\\project\\.venv\\Scripts\\python.exe",
+            },
+            "win32",
+        );
+        expect(env.Path).toBe("C:\\project\\.venv\\Scripts;C:\\Windows\\system32");
+        expect(Object.keys(env).filter((k) => k.toUpperCase() === "PATH")).toEqual(["Path"]);
+    });
+
+    it("sets PATH to the interpreter's folder when the host has none", () => {
+        const env = childEnv(
+            {
+                ...common,
+                base: {},
+                interpreter: "/project/.venv/bin/python",
+            },
+            "linux",
+        );
+        expect(env.PATH).toBe("/project/.venv/bin");
+    });
+});

@@ -3,6 +3,7 @@ import { ScimClient } from "@databricks/sdk-scim/v1";
 import https from "node:https";
 import { describe, expect, it, vi } from "vitest";
 import { ContextKeys } from "../platform/contextKeys";
+import { CancelledError } from "../platform/errors";
 import type { Logger } from "../platform/log";
 import { Settings } from "../platform/settings";
 import { StateStore } from "../platform/state";
@@ -205,6 +206,30 @@ describe("createKernel", () => {
             await local.close();
             vi.restoreAllMocks();
         }
+    });
+});
+
+describe("the interpreter of a bundle call", () => {
+    it("stops waiting for the interpreter when the command is cancelled", async () => {
+        const kernel = fakeKernel();
+        kernel.provideInterpreter({ executable: () => new Promise<undefined>(() => {}) });
+        const controller = new AbortController();
+        const env = kernel.bundleChildEnv({
+            bundle: { root: tempDir().path("project"), target: "dev" },
+            signal: controller.signal,
+        });
+        controller.abort();
+        await expect(env).rejects.toThrow(CancelledError);
+    });
+
+    it("fails the call when the interpreter can't be read, instead of running another python3", async () => {
+        const kernel = fakeKernel();
+        kernel.provideInterpreter({
+            executable: () => Promise.reject(new Error("ms-python broke")),
+        });
+        await expect(
+            kernel.bundleChildEnv({ bundle: { root: tempDir().path("project"), target: "dev" } }),
+        ).rejects.toThrow("ms-python broke");
     });
 });
 

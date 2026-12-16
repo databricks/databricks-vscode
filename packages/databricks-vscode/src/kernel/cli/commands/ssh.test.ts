@@ -68,4 +68,12 @@ describe("the ssh connect command", () => {
         });
         expect(sshConnectEnv(childEnv)).not.toHaveProperty("DATABRICKS_SSH_IDE_COMMAND");
     });
+
+    it("keeps an editor command the environment already sets", () => {
+        const childEnv = { DATABRICKS_SSH_IDE_COMMAND: "/home/me/bin/code" };
+        expect(sshConnectEnv(childEnv, "/opt/editor/bin/code")).toEqual({
+            DATABRICKS_OUTPUT_FORMAT: "text",
+            DATABRICKS_SSH_IDE_COMMAND: "/home/me/bin/code",
+        });
+    });
 });

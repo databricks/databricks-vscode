@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { CancellationError, EventEmitter, lm } from "vscode";
 import type {
     CancellationToken,
@@ -70,6 +71,9 @@ export class UnityGatewayChatProvider implements LanguageModelChatProvider, Disp
     readonly onDidChangeLanguageModelChatInformation: Event<void> = this.changed.event;
     private readonly subscription: Disposable;
     private disposed = false;
+    // Without a key, the gateway caches no Claude prompt. Any key does; a random one per window
+    // names no user or conversation.
+    private readonly promptCacheKey = randomUUID();
 
     constructor(
         private readonly telemetry: TelemetryRecorder,
@@ -152,7 +156,13 @@ export class UnityGatewayChatProvider implements LanguageModelChatProvider, Disp
             const events = connection.api
                 .get(UnityGatewayResponsesClient)
                 .createResponse(
-                    toResponsesRequest(model, messages, options, maxOutputTokens),
+                    toResponsesRequest(
+                        model,
+                        messages,
+                        options,
+                        maxOutputTokens,
+                        this.promptCacheKey,
+                    ),
                     controller.signal,
                 );
             for await (const part of toResponseParts(events, () => chat.streamStarted())) {
