@@ -129,8 +129,8 @@ export function resolveConnection(inputs: ResolverInputs): Resolution {
 /**
  * A bundle project: the profile saved for the target, then
  * the target's `workspace.profile`, then the only profile for the target's
- * host. A saved or named profile for another host is skipped, because the
- * CLI would refuse it for this target.
+ * host. A saved or named profile for another host or workspace is skipped,
+ * because the CLI would refuse it for this target.
  */
 function resolveForProject(project: ProjectInputs, profiles: readonly ProfileInfo[]): Resolution {
     const { target } = project;
@@ -144,9 +144,15 @@ function resolveForProject(project: ProjectInputs, profiles: readonly ProfileInf
     // `${var.x}` is resolved by `bundle validate` only, so it can't match here.
     const written = project.host?.includes("${") ? undefined : hostKey(project.host);
     const host = written ?? (project.host === undefined ? named?.host : undefined);
+    // The workspace that the host's `?o=` or `?w=` names takes precedence. Without one, the
+    // named profile's workspace ID counts when that profile is for the same host: on a unified
+    // host, one hostname serves several workspaces, and the profile tells them apart.
+    const fromHostUrl = project.host ? workspaceIdFromHost(project.host) : undefined;
+    const namedWorkspaceId =
+        named !== undefined && hostKey(named.host) === host ? named.workspaceId : undefined;
     const workspace = {
         host,
-        workspaceId: project.host ? workspaceIdFromHost(project.host) : undefined,
+        workspaceId: fromHostUrl ?? namedWorkspaceId,
     };
     if (host === undefined) {
         return {
@@ -164,14 +170,15 @@ function resolveForProject(project: ProjectInputs, profiles: readonly ProfileInf
         p !== undefined && sameWorkspace({ host: p.host, workspaceId: p.workspaceId }, workspace);
 
     // A profile signed in to the account only gets the target's workspace,
-    // in memory: the profile stays as it is.
+    // in memory: the profile stays as it is. Only a `?o=` in the target's host
+    // names one this way; a workspace that `workspace.profile` names doesn't.
     const found = (profile: ProfileInfo, source: ConnectionSource): Resolution =>
-        workspace.workspaceId !== undefined && isAccountOnly(profile)
+        fromHostUrl !== undefined && isAccountOnly(profile)
             ? {
                   kind: "profile",
                   profile,
                   source,
-                  targetWorkspace: { workspaceId: workspace.workspaceId, target },
+                  targetWorkspace: { workspaceId: fromHostUrl, target },
               }
             : { kind: "profile", profile, source };
 
