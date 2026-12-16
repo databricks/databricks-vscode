@@ -10,6 +10,7 @@ import {
     type ConfigurationItem,
     type ConfigurationSection,
 } from "../../platform/ui/sections";
+import { pausedAccess, selectedTarget } from "./targetState";
 
 export { SELECT_TARGET };
 
@@ -43,18 +44,12 @@ export class TargetSection implements ConfigurationSection {
     ) {}
 
     private get target(): LocalTarget | undefined {
-        return this.session.project.config.targets.find((t) => t.name === this.session.target);
+        return selectedTarget(this.session);
     }
 
     /** The target's paused access, when the target guard pauses it. */
     private get paused(): Extract<TargetAccess, { usable: false }> | undefined {
-        const s = this.access();
-        return s.status === "decided" &&
-            s.root === this.session.project.root &&
-            s.target === this.session.target &&
-            !s.access.usable
-            ? s.access
-            : undefined;
+        return pausedAccess(this.access(), this.session);
     }
 
     getChildren(parent?: ConfigurationItem): ConfigurationItem[] {

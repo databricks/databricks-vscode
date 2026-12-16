@@ -20,6 +20,12 @@ const ADAPTERS =
  */
 const VSCODE = "(^vscode$|/@types/vscode/)";
 
+/**
+ * Action specs (platform/actions.ts): the registry, and each feature's
+ * actions.ts or actions/. Not their tests.
+ */
+const ACTIONS = "^src/(platform/actions|features/[^/]+/actions)(\\.ts$|/)";
+
 /** @type {import("dependency-cruiser").IConfiguration} */
 module.exports = {
     forbidden: [
@@ -75,6 +81,14 @@ module.exports = {
                 "The vscode adapters load vscode at runtime, so kernel/ and the rest of platform/ must not import them. Depend on a vscode-free type instead (such as FileEvents in platform/fileEvents.ts) and let extension.ts pass the adapter in.",
             from: { path: "^src/(kernel|platform)/", pathNot: ADAPTERS },
             to: { path: ADAPTERS },
+        },
+        {
+            name: "actions-without-vscode",
+            severity: "error",
+            comment:
+                "Action specs have no UI, so commands, language model tools and a later MCP server can share them: they import no vscode, not even types, and none of the vscode adapters. Move prompts and result UI into the command's binding in the feature's index.ts, and take what the action needs from ActionContext (kernel/feature.ts).",
+            from: { path: ACTIONS, pathNot: TEST },
+            to: { path: [VSCODE, ADAPTERS] },
         },
         {
             name: "spawn-only-in-process",
