@@ -1,3 +1,11 @@
+# Unreleased
+
+## packages/databricks-vscode
+
+### Fixed
+
+- On a unified host, a bundle target that names its workspace with `workspace.profile`, and has no `?o=` in its `workspace.host`, could connect to another workspace on that host: a profile saved for the target for that other workspace took precedence. It now connects to the workspace its `workspace.profile` names.
+
 # Release: v3.3.0
 
 ## packages/databricks-vscode
