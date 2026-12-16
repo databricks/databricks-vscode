@@ -42,6 +42,12 @@ const DEPLOY_LOCK = "deploy.lock";
 /** A lock older than this is a deploy that died: it doesn't hold the folder. */
 const STALE_LOCK_MS = 60 * 60_000;
 
+/** A follow-up looks again after these waits, one after another; the last one repeats. */
+const FOLLOW_UP_MS = [30_000, 60_000, 120_000, 300_000];
+
+/** A follow-up stops after this many failed listings in a row. */
+const FOLLOW_UP_FAILURES = 3;
+
 /**
  * One workspace call: the state folder's listing, through the same client the
  * explorer uses. A deploy moves the newest entry's `modified_at`, even one
@@ -59,10 +65,10 @@ export async function remoteStateStamp(
                 { path: target.statePath },
                 calls.read({ signal, timeout: LISTING_TIMEOUT_MS, maxRetries: 0 }),
             );
-        // The lock's age is the server's `modified_at` against this machine's clock.
+        // The lock's age is the server's `modified_at` against this machine's clock. A lock without one can't be aged.
         const lock = objects.find((o) => path.posix.basename(o.path ?? "") === DEPLOY_LOCK);
         const stale =
-            lock?.modifiedAt !== undefined && Date.now() - Number(lock.modifiedAt) > STALE_LOCK_MS;
+            lock?.modifiedAt === undefined || Date.now() - Number(lock.modifiedAt) > STALE_LOCK_MS;
         if (lock !== undefined && !stale) {
             return "locked";
         }
@@ -101,8 +107,10 @@ export interface RemoteStateWatchDeps {
  * the refresh read the state, so a change made during the read is seen by the next check. A target with no recorded
  * stamp is refreshed once.
  *
- * A folder holding a deploy's lock is checked again at the interval until the lock goes: a deploy elsewhere writes no
- * local file when it ends. A lock older than an hour is ignored, as one a deploy that died left.
+ * A deploy elsewhere writes no local file at its end, so a folder that is locked, or a failed listing after a deploy's
+ * trigger, is followed up with backoff: 30 s, 1 min, 2 min, then every 5 min. The follow-up stops once a listing finds
+ * the folder unlocked, or after three failed listings in a row. A lock older than an hour, or without a `modified_at`,
+ * doesn't hold the folder.
  *
  * Checks run at most once per interval (the rest trail it), never during a deploy, destroy or summary, and never
  * alongside another check. A refresh that failed isn't repeated by a focus or view check for the same stamp until
@@ -122,7 +130,13 @@ export class RemoteStateWatch {
     private again = false;
     /** Asked for while a check ran: checked once it ends. */
     private rerun = false;
+    /** One of those asks was immediate (a deploy's): that one runs at once. */
+    private rerunNow = false;
     private trailing?: ReturnType<typeof setTimeout>;
+    /** The follow-up's backoff position, the failed listings in a row, and its pending look. */
+    private followStep = 0;
+    private followFailures = 0;
+    private followTimer?: ReturnType<typeof setTimeout>;
     private disposed = false;
 
     constructor(private readonly deps: RemoteStateWatchDeps) {
@@ -153,10 +167,17 @@ export class RemoteStateWatch {
         }
         if (this.checking) {
             this.rerun = true;
+            this.rerunNow ||= immediate;
             return;
         }
         const target = this.deps.target();
-        if (target === undefined || this.deps.busy()) {
+        if (target === undefined) {
+            // Nothing to follow without a target: signed out, or no loaded configuration.
+            this.stopFollowUp();
+            this.again = true;
+            return;
+        }
+        if (this.deps.busy()) {
             this.again = true;
             return;
         }
@@ -175,35 +196,45 @@ export class RemoteStateWatch {
         // This check covers the reports kept so far.
         this.again = false;
         this.rerun = false;
+        this.rerunNow = false;
         try {
-            await this.checkTarget(target);
+            await this.checkTarget(target, immediate);
         } finally {
             this.checking = false;
         }
         if (this.rerun) {
+            const now = this.rerunNow;
             this.rerun = false;
-            void this.check();
+            this.rerunNow = false;
+            void this.request(now);
         }
     }
 
     /** One listing, and a refresh if the folder changed. */
-    private async checkTarget(target: RemoteStateTarget): Promise<void> {
+    private async checkTarget(target: RemoteStateTarget, immediate: boolean): Promise<void> {
         let listing: RemoteListing;
         try {
             listing = await this.stamp(target);
         } catch (e) {
             this.deps.log.debug(`Can't read the deployed state of ${target.statePath}.`, e);
+            // A failed listing of an immediate check (a deploy's, or a follow-up's own look) is looked at again.
+            if (immediate) {
+                if (++this.followFailures >= FOLLOW_UP_FAILURES) {
+                    this.stopFollowUp();
+                } else {
+                    this.followUp();
+                }
+            }
             return;
         }
         if (listing === "locked") {
-            // A deploy elsewhere writes no local file at its end, so check again at the interval
-            // while it holds the folder.
-            this.deps.log.debug(
-                `A deploy holds ${target.statePath}; checking again at the interval.`,
-            );
-            this.scheduleTrailing();
+            this.followFailures = 0;
+            this.deps.log.debug(`A deploy holds ${target.statePath}; checking again with backoff.`);
+            this.followUp();
             return;
         }
+        // Unlocked: a follow-up is over, whatever the rest of the check finds.
+        this.stopFollowUp();
         // The target changed, or a deploy started, during the listing: checked once that ends.
         if (this.disposed || this.deps.target()?.key !== target.key || this.deps.busy()) {
             this.again = true;
@@ -252,6 +283,7 @@ export class RemoteStateWatch {
         this.disposed = true;
         clearTimeout(this.trailing);
         this.trailing = undefined;
+        this.stopFollowUp();
     }
 
     /** One check at the interval's end, however many were asked for meanwhile. */
@@ -264,5 +296,26 @@ export class RemoteStateWatch {
             this.trailing = undefined;
             void this.check();
         }, delay);
+    }
+
+    /** Schedules the next look at the folder, after the backoff's next wait; never two at once, and none after dispose. */
+    private followUp(): void {
+        if (this.disposed || this.followTimer !== undefined) {
+            return;
+        }
+        const delay = FOLLOW_UP_MS[Math.min(this.followStep, FOLLOW_UP_MS.length - 1)];
+        this.followStep++;
+        this.followTimer = setTimeout(() => {
+            this.followTimer = undefined;
+            void this.request(true);
+        }, delay);
+    }
+
+    /** Ends the follow-up: the folder is unlocked, the target is gone, or its listings failed too often. */
+    private stopFollowUp(): void {
+        this.followStep = 0;
+        this.followFailures = 0;
+        clearTimeout(this.followTimer);
+        this.followTimer = undefined;
     }
 }

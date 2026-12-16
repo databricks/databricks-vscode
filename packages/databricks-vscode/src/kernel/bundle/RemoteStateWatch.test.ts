@@ -142,16 +142,103 @@ describe("RemoteStateWatch", () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
-    it("keeps checking at the interval for as long as the lock stands", async () => {
+    it("follows a locked folder up with backoff: 30 s, 1 min, 2 min, then every 5 min", async () => {
         const s = setup();
         await recorded(s, "a", 100);
         s.answer("a", "locked");
         later();
         await s.watch.check();
-        await vi.advanceTimersByTimeAsync(REMOTE_STATE_INTERVAL_MS);
-        await vi.advanceTimersByTimeAsync(REMOTE_STATE_INTERVAL_MS);
+        const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+        await advance(30_000 - 1);
+        expect(s.listed).toHaveLength(1);
+        await advance(1); // 30 s
+        expect(s.listed).toHaveLength(2);
+        await advance(60_000 - 1);
+        expect(s.listed).toHaveLength(2);
+        await advance(1); // 1.5 min
         expect(s.listed).toHaveLength(3);
+        await advance(120_000 - 1);
+        expect(s.listed).toHaveLength(3);
+        await advance(1); // 3.5 min
+        expect(s.listed).toHaveLength(4);
+        await advance(300_000 - 1);
+        expect(s.listed).toHaveLength(4);
+        await advance(1); // 8.5 min
+        expect(s.listed).toHaveLength(5);
+        await advance(300_000); // 13.5 min
+        expect(s.listed).toHaveLength(6);
         expect(s.refresh).not.toHaveBeenCalled();
+    });
+
+    it("looks again after a failed listing during a lock's follow-up, so the change after the lock is still read", async () => {
+        const s = setup();
+        await recorded(s, "a", 100);
+        s.answer("a", "locked", new Error("offline"), 300);
+        later();
+        await s.watch.check();
+        // The follow-up's listing fails: the next look is due after a minute.
+        await vi.advanceTimersByTimeAsync(REMOTE_STATE_INTERVAL_MS);
+        expect(s.refresh).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(1);
+        // The lock has gone and the remote state moved: that look reads it.
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_STATE_INTERVAL_MS);
+        expect(s.refresh).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("looks again after a failed listing that a deploy's trigger made, so the deploy's change is still read", async () => {
+        const s = setup();
+        await recorded(s, "a", 100);
+        s.answer("a", new Error("offline"), 200);
+        await s.watch.checkNow();
+        expect(s.refresh).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(REMOTE_STATE_INTERVAL_MS);
+        expect(s.refresh).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("gives a follow-up up after three failed listings in a row", async () => {
+        const s = setup();
+        s.answer("a", new Error("offline"));
+        await s.watch.checkNow(); // 1st failure: the next look in 30 s
+        await vi.advanceTimersByTimeAsync(REMOTE_STATE_INTERVAL_MS); // 2nd failure: in 1 min
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_STATE_INTERVAL_MS); // 3rd failure: gives up
+        expect(s.listed).toHaveLength(3);
+        expect(vi.getTimerCount()).toBe(0);
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+        expect(s.listed).toHaveLength(3);
+    });
+
+    it("starts the backoff again at 30 s once a follow-up has ended", async () => {
+        const s = setup();
+        await recorded(s, "a", 100);
+        s.answer("a", "locked", "locked", 300, "locked");
+        later();
+        await s.watch.check(); // locked: the first wait is 30 s
+        await vi.advanceTimersByTimeAsync(REMOTE_STATE_INTERVAL_MS); // still locked: 1 min
+        await vi.advanceTimersByTimeAsync(2 * REMOTE_STATE_INTERVAL_MS); // unlocked: the follow-up ends
+        expect(vi.getTimerCount()).toBe(0);
+        await s.watch.checkNow(); // locked again
+        const listed = s.listed.length;
+        await vi.advanceTimersByTimeAsync(REMOTE_STATE_INTERVAL_MS);
+        expect(s.listed).toHaveLength(listed + 1); // 30 s, not 2 min
+    });
+
+    it("leaves no timer when disposed during a listing that answers locked", async () => {
+        let answer!: (listing: RemoteListing) => void;
+        const listing = new Promise<RemoteListing>((resolve) => (answer = resolve));
+        const watch = new RemoteStateWatch({
+            target: () => target("a"),
+            busy: () => false,
+            refresh: vi.fn(async () => {}),
+            log: fakeLog(),
+            stamp: () => listing,
+        });
+        const pending = watch.checkNow();
+        watch.dispose();
+        answer("locked");
+        await pending;
+        expect(vi.getTimerCount()).toBe(0);
     });
 
     it("doesn't run a refresh that failed again for the same stamp, on a focus or view check", async () => {
@@ -415,7 +502,8 @@ describe("RemoteStateWatch", () => {
         const pending = s.watch.check();
         await s.watch.checkNow();
         await pending;
-        await vi.advanceTimersByTimeAsync(REMOTE_STATE_INTERVAL_MS);
+        // A deploy's report is immediate: its check runs at once, not at the interval.
+        await vi.advanceTimersByTimeAsync(0);
         expect(s.listed).toHaveLength(2);
         expect(s.refresh).toHaveBeenCalledTimes(1);
     });
@@ -427,8 +515,10 @@ describe("RemoteStateWatch", () => {
         await s.watch.checkNow();
         await s.watch.checkNow();
         await pending;
-        await vi.advanceTimersByTimeAsync(REMOTE_STATE_INTERVAL_MS);
+        // The deploy's look runs at once; its failed listing is followed up after 30 s.
+        await vi.advanceTimersByTimeAsync(0);
         expect(s.listed).toHaveLength(2);
+        expect(vi.getTimerCount()).toBe(1);
         expect(s.refresh).not.toHaveBeenCalled();
     });
 
@@ -514,7 +604,7 @@ describe("remoteStateStamp", () => {
 
     // The fake workspace stamps a file `1700000000000 + id`: the clock is set just before those times.
     beforeEach(() => {
-        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.useFakeTimers({ toFake: ["Date", "performance", "setTimeout", "clearTimeout"] });
         vi.setSystemTime(1_700_000_000_000);
     });
 
@@ -563,6 +653,34 @@ describe("remoteStateStamp", () => {
         expect(await remoteStateStamp(target)).toBe("locked");
         files.file(`${STATE}/resources.json`, "{}");
         expect(await remoteStateStamp(target)).toBe("locked");
+    });
+
+    it("ignores a lock that has no modified_at, since its age can't be told", async () => {
+        const { files, target } = setupWorkspace();
+        files.mkdir(`${STATE}/deploy.lock`); // a directory entry carries no modified_at
+        files.file(`${STATE}/resources.json`, "{}");
+        expect(await remoteStateStamp(target)).toBe(
+            1700000000000 + files.objects.get(`${STATE}/resources.json`)!.id,
+        );
+    });
+
+    it("stops following a lock once it is older than an hour, so a stale lock costs a bounded number of listings", async () => {
+        const { http, files, target } = setupWorkspace();
+        files.file(`${STATE}/deploy.lock`, "{}");
+        const refresh = vi.fn(async () => {});
+        const watch = new RemoteStateWatch({
+            target: () => target,
+            busy: () => false,
+            refresh,
+            log: fakeLog(),
+        });
+        await watch.checkNow();
+        await vi.advanceTimersByTimeAsync(75 * 60_000);
+        // The listings come at 0, 30 s, 1.5 min, 3.5 min, then every 5 min: the one at 63.5 min finds the lock
+        // older than an hour, and the folder unlocked, so it refreshes once and stops.
+        expect(http.to("/api/2.0/workspace/list")).toHaveLength(16);
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
     });
 
     it("ignores a lock older than an hour, as one a deploy that died left", async () => {
