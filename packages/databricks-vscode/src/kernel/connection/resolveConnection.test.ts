@@ -104,6 +104,11 @@ const dev = (project: Partial<ProjectInputs> = {}): Partial<ResolverInputs> => (
     project: { target: "dev", host: A, ...project },
 });
 
+/** A unified host: one hostname serving several workspaces. */
+const U = "https://u.databricks.com";
+/** Two workspaces on it, and a second profile for the second. */
+const unifiedWorkspaces = [profile("w1", U, "1"), profile("w2", U, "2"), profile("w2b", U, "2")];
+
 /** In a bundle project. */
 const projectTable: [string, Partial<ResolverInputs>, string][] = [
     // 1. The profile saved for the target, if its host matches.
@@ -133,6 +138,80 @@ const projectTable: [string, Partial<ResolverInputs>, string][] = [
         "workspace.profile alone gives the host",
         { project: { target: "dev", workspaceProfile: "prod" } },
         "profile prod (workspaceProfile)",
+    ],
+    // On a unified host, the workspace ID tells its workspaces apart.
+    [
+        "on a unified host, workspace.profile wins over a saved profile for another workspace",
+        {
+            profiles: unifiedWorkspaces,
+            project: { target: "dev", workspaceProfile: "w2", savedProfile: "w1" },
+        },
+        "profile w2 (workspaceProfile)",
+    ],
+    [
+        "on a unified host with no ?o=, workspace.profile wins over a saved profile for another workspace",
+        {
+            profiles: unifiedWorkspaces,
+            project: { target: "dev", host: U, workspaceProfile: "w2", savedProfile: "w1" },
+        },
+        "profile w2 (workspaceProfile)",
+    ],
+    [
+        "a ?o= in the host decides over the workspace ID of workspace.profile",
+        {
+            profiles: [profile("w2", U, "2"), profile("w3", U, "3")],
+            project: { target: "dev", host: `${U}/?o=2`, workspaceProfile: "w3" },
+        },
+        "profile w2 (onlyProfileForHost)",
+    ],
+    [
+        "a named profile on another host changes nothing",
+        {
+            profiles: [profile("w1", U, "1"), profile("other", B, "2")],
+            project: { target: "dev", host: U, workspaceProfile: "other", savedProfile: "w1" },
+        },
+        "profile w1 (savedForTarget)",
+    ],
+    [
+        "a saved profile for the same workspace still wins",
+        {
+            profiles: unifiedWorkspaces,
+            project: { target: "dev", workspaceProfile: "w2", savedProfile: "w2b" },
+        },
+        "profile w2b (savedForTarget)",
+    ],
+    [
+        "a named profile without a workspace_id: the saved profile wins, as before",
+        {
+            profiles: [profile("w1", U, "1"), profile("any", U)],
+            project: { target: "dev", workspaceProfile: "any", savedProfile: "w1" },
+        },
+        "profile w1 (savedForTarget)",
+    ],
+    [
+        "a named profile without a workspace_id is chosen when nothing is saved",
+        {
+            profiles: [profile("w1", U, "1"), profile("any", U)],
+            project: { target: "dev", workspaceProfile: "any" },
+        },
+        "profile any (workspaceProfile)",
+    ],
+    // On a per-cloud host, a saved profile still wins, with or without a workspace_id.
+    [
+        "on a per-cloud host, a saved profile still wins over workspace.profile",
+        {
+            profiles: [profile("saved", A), profile("named", A, "7")],
+            project: { target: "dev", workspaceProfile: "named", savedProfile: "saved" },
+        },
+        "profile saved (savedForTarget)",
+    ],
+    [
+        "on a per-cloud host, a saved profile with the same workspace_id still wins",
+        {
+            profiles: [profile("saved", A, "7"), profile("named", A, "7")],
+            project: { target: "dev", workspaceProfile: "named", savedProfile: "saved" },
+        },
+        "profile saved (savedForTarget)",
     ],
     // 3. The only profile for the host.
     [
@@ -234,6 +313,22 @@ describe("resolveConnection in a project", () => {
                 project: { target: "dev", host: "https://u.databricks.com/?o=2" },
             }),
         ).toBe("profile w2 (onlyProfileForHost)");
+    });
+
+    it("gives a saved account-only profile no workspace from workspace.profile", () => {
+        // Only a `?o=` in the target's host gives an account-only profile a
+        // workspace in memory; the workspace a profile names doesn't.
+        const account = { ...profile("acct", U), accountId: "1" };
+        expect(
+            resolveConnection({
+                profiles: [profile("w2", U, "2"), account],
+                project: { target: "dev", workspaceProfile: "w2", savedProfile: "acct" },
+            }),
+        ).toEqual({
+            kind: "profile",
+            profile: account,
+            source: { kind: "savedForTarget", target: "dev" },
+        });
     });
 
     it("lists the candidates and the host when several profiles match", () => {
