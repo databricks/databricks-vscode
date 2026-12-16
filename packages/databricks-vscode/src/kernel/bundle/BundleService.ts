@@ -23,12 +23,7 @@ import {
     type OperationHost,
     type OperationTarget,
 } from "./BundleOperations";
-import {
-    answeredWithin,
-    RemoteStateWatch,
-    type RemoteStamp,
-    type RemoteStateTarget,
-} from "./RemoteStateWatch";
+import { RemoteStateWatch, type RemoteStateTarget } from "./RemoteStateWatch";
 import { DeployFilesWatch } from "./DeployFilesWatch";
 import { noFileEvents, type FileEvents } from "../../platform/fileEvents";
 
@@ -95,8 +90,9 @@ interface Inputs extends BundleTarget {
  * the target's variable overrides or the connection changes; `bundle summary` then runs only if validate's
  * outcome changed. A burst of saves therefore starts at most two processes,
  * a newer validate aborts the one in flight, and reading never starts a CLI
- * process or a workspace call. A summary is not CLI-only: it also lists the
- * target's state folder (`RemoteStateWatch`), a workspace call of its own.
+ * process or a workspace call. A remote state check (`RemoteStateWatch`) is
+ * not CLI-only either: it lists the target's state folder, a workspace call of
+ * its own, and refreshes the summary only when the folder changed.
  * While a deploy or destroy runs (`operations`), no summary starts; one
  * runs when it ends.
  *
@@ -118,18 +114,11 @@ export class BundleService implements Disposable {
     private manual?: Inputs;
     /** Validate's last outcome, as a comparable string. */
     private lastOutcome?: string;
-    /**
-     * Set when this machine's own deploy or destroy ends: the summary about to run
-     * reads the cache that the CLI has just written.
-     */
-    private afterOwnWrite = false;
-    /** Counts the summaries started: a listing that lands after a newer one started is no longer recorded. */
-    private summaries = 0;
     /** A target was switched: the next summary to settle is followed by one check. */
     private targetSwitched = false;
     /** Set by an explicit refresh: the next summary runs even if validate's outcome is unchanged. */
     private pendingRefresh?: { forcePull: boolean };
-    /** Whether the summary about to run pulls the remote state. */
+    /** Whether the next summary pulls the remote state. Cleared when a summary publishes, so a superseded one keeps it. */
     private forcePull = false;
     /** Operations running: summaries wait until none is. */
     private paused = 0;
@@ -146,7 +135,6 @@ export class BundleService implements Disposable {
         this.disposables.push(this.validated.onDidChange((s) => this.onValidated(s)));
         this.remoteState = new RemoteStateWatch({
             target: () => this.remoteStateTarget(),
-            // A summary in progress is a deploy's or a refresh's: its end records the stamp.
             busy: () => this.paused > 0 || this.deployed.value.status === "loading",
             refresh: () => this.pullRemoteState(),
             log: deps.log,
@@ -162,6 +150,8 @@ export class BundleService implements Disposable {
                 if (s.status === "loading") {
                     return;
                 }
+                // A published summary has consumed the forced pull, or failed it.
+                this.forcePull = false;
                 if (this.targetSwitched) {
                     // A target's cache may be older than its remote state: check it once its summary settles.
                     this.targetSwitched = false;
@@ -173,7 +163,10 @@ export class BundleService implements Disposable {
         this.deployFiles = new DeployFilesWatch({
             files: deps.files ?? noFileEvents,
             log: deps.log,
-            changed: () => void this.remoteState.checkNow(),
+            changed: () => {
+                this.remoteState.retry();
+                void this.remoteState.checkNow();
+            },
             settleMs: deps.deployFilesSettleMs,
         });
         this.operations = new BundleOperations({
@@ -225,6 +218,8 @@ export class BundleService implements Disposable {
         if (this.inputs === undefined) {
             return;
         }
+        // The user asked: a refresh that failed before is tried again.
+        this.remoteState.retry();
         this.pendingRefresh = options;
         this.validated.invalidate("refresh");
         await this.validated.settled();
@@ -276,10 +271,11 @@ export class BundleService implements Disposable {
         }
         if (previous?.root !== next.root || previous.target !== next.target) {
             this.targetSwitched = previous !== undefined;
-            // Results for another target mustn't show while this one loads.
+            // Results for another target mustn't show while this one loads; a switch also lifts a failed refresh's hold.
             this.validated.reset();
             this.deployed.reset();
             this.lastOutcome = undefined;
+            this.remoteState.retry();
         }
         this.inputs = next;
         this.validated.invalidate(previous === undefined ? "session started" : "inputs changed");
@@ -347,7 +343,8 @@ export class BundleService implements Disposable {
             // The operation summarizes when it ends.
             return;
         }
-        this.forcePull = refresh?.forcePull ?? false;
+        // A forced pull this outcome supersedes stays owed.
+        this.forcePull ||= refresh?.forcePull ?? false;
         this.deployed.invalidate(refresh !== undefined ? "refresh" : "validate output changed");
     }
 
@@ -387,8 +384,6 @@ export class BundleService implements Disposable {
                     if (this.paused > 0 || this.inputs === undefined) {
                         return;
                     }
-                    this.forcePull = false;
-                    this.afterOwnWrite = true;
                     this.deployed.invalidate("operation finished");
                     const deployed = await this.deployed.settled();
                     if (deployed.status === "error") {
@@ -414,22 +409,8 @@ export class BundleService implements Disposable {
 
     private async summarize(signal: AbortSignal): Promise<DeployedBundle> {
         const inputs = this.current();
-        const generation = ++this.summaries;
         const forcePull = this.forcePull;
-        this.forcePull = false;
-        // A summary shows the remote state when it pulls it, or right after this machine's own write.
-        const showsRemote = forcePull || this.afterOwnWrite;
-        this.afterOwnWrite = false;
         const { bundleLog } = this.deps;
-        // Only such a summary records a stamp, so only it lists the folder. The listing is issued before the CLI
-        // starts: in practice the request reaches the workspace well before the CLI's process has read the state,
-        // which is not a guarantee. It is awaited for a grace time once the CLI has finished; a slower listing is
-        // recorded when it lands, unless a newer summary has started, which records its own.
-        const remote = this.remoteStateTarget();
-        const listing =
-            remote !== undefined && showsRemote
-                ? this.remoteState.observe(remote, signal)
-                : undefined;
         bundleLog.info(`Refreshing bundle configuration for target ${inputs.target}...`);
         const summary = await this.run(
             async () =>
@@ -438,36 +419,25 @@ export class BundleService implements Disposable {
                 }),
             "Failed to refresh bundle configuration.",
         );
-        if (listing !== undefined && remote !== undefined) {
-            const record = (stamp: RemoteStamp | undefined) => {
-                if (stamp !== undefined && generation === this.summaries) {
-                    this.remoteState.record(remote, stamp);
-                }
-            };
-            const within = await answeredWithin(listing);
-            if (within === undefined) {
-                void listing.then(record);
-            } else {
-                record(within);
-            }
-        }
         bundleLog.info("Bundle configuration refreshed.");
         return { root: inputs.root, target: inputs.target, host: inputs.host, summary };
     }
 
     /**
      * The check's refresh: the deployed state reloads with `--force-pull`, without validating again.
+     * Throws unless the reload loads, so the check never records a stamp the view doesn't show.
      * The Refresh button (`refreshRemoteState`) also validates.
      */
     private async pullRemoteState(): Promise<void> {
         if (this.inputs === undefined) {
-            return;
+            throw new CancelledError();
         }
         this.forcePull = true;
         this.deployed.invalidate("the deployed state changed outside the extension");
         const deployed = await this.deployed.settled();
-        if (deployed.status === "error") {
-            throw deployed.error;
+        if (deployed.status !== "ready") {
+            // A failure, or a reset while the reload ran: the target changed.
+            throw deployed.status === "error" ? deployed.error : new CancelledError();
         }
     }
 
@@ -493,7 +463,11 @@ export class BundleService implements Disposable {
         ) {
             return undefined;
         }
-        return { key: `${inputs.host}\n${statePath}`, statePath, connection: inputs.connection };
+        return {
+            key: `${inputs.root}\n${inputs.host}\n${inputs.target}\n${statePath}`,
+            statePath,
+            connection: inputs.connection,
+        };
     }
 
     private current(): Inputs {

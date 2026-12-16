@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- The Project view's Resources update by themselves after a `bundle deploy` or `bundle destroy` run outside the extension. On this machine (a terminal, an AI agent or another tool) they update a few seconds after the run ends; after a deploy elsewhere, such as in CI or by a colleague on a shared target, they update when the window regains focus.
+- The Project view's Resources update by themselves after a `bundle deploy` or `bundle destroy` run outside the extension. On this machine (a terminal, an AI agent or another tool) they update a few seconds after the run ends; after a deploy elsewhere, such as in CI or by a colleague on a shared target, they update when the window regains focus. A destroy elsewhere still shows the resources, as the CLI keeps its local copy when the remote state is gone.
 
 # Release: v3.3.0
 

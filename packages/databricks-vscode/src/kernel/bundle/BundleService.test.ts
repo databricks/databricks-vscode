@@ -76,8 +76,9 @@ function setup(
     const { cli } = fakeCli(runner);
     const files = new FakeFileEvents();
     const state = new StateStore({ global: fakeMemento(), workspace: fakeMemento() });
+    const folders = new MutableState<readonly string[]>([t.dir]);
     const project = new ProjectService({
-        folders: new MutableState<readonly string[]>([t.dir]),
+        folders,
         files,
         search: noFileSearch,
         state,
@@ -141,6 +142,7 @@ function setup(
         t,
         runner,
         files,
+        folders,
         project,
         connection,
         service,
@@ -734,21 +736,20 @@ describe("BundleService remote state checks", () => {
             files.file(`${STATE}/resources.json`, "{}");
         }
         const s = setup();
-        const workspace = {
+        return {
             ...s,
             http,
             /** The local deploy files' watcher: `touch` reports a write of one. */
             fileEvents: s.files,
             files,
-            /** Moves the clock past the check interval, and past the one before. */
-            later: (n = 1) => vi.setSystemTime(Date.now() + n * REMOTE_STATE_INTERVAL_MS),
+            /** Moves the monotonic clock the checks measure their interval with, by `n` intervals. */
+            later: (n = 1) => vi.advanceTimersByTime(n * REMOTE_STATE_INTERVAL_MS),
             /** The workspace calls the checks made. */
             lists: () => http.to(LIST).length,
         };
-        return workspace;
     }
 
-    /** Starts the target and waits for its validate and summary, which record the baseline. */
+    /** Starts the target and waits for its validate and summary, which load the cache. */
     async function loaded(s: ReturnType<typeof setupWorkspace>) {
         await s.start();
         s.connection.set(connectedTo(s.http));
@@ -758,9 +759,20 @@ describe("BundleService remote state checks", () => {
     }
 
     /**
-     * A refresh whose summary is held open while a deploy's files are reported:
-     * the summary's stamp is read before the report. `changed` says the deploy
-     * moved the remote state too. Resolves once the refresh has finished.
+     * A load, then a check: nothing is recorded before a check, so this one refreshes
+     * once with `--force-pull`, which records the folder as seen.
+     */
+    async function loadedAndRecorded(s: ReturnType<typeof setupWorkspace>) {
+        await loaded(s);
+        s.later();
+        await s.service.checkRemoteState();
+        await s.settle();
+    }
+
+    /**
+     * A Refresh whose forced summary is held open while a deploy's files are reported:
+     * the report is kept, and checked once the refresh has loaded. `changed` says the
+     * remote state moved too.
      */
     async function reportDuringSummary(s: ReturnType<typeof setupWorkspace>, changed: boolean) {
         let blocking = false;
@@ -772,12 +784,11 @@ describe("BundleService remote state checks", () => {
             }
             return { stdout: fixture("job.dev_test.summary.json") };
         });
-        await loaded(s);
-        const listed = s.lists();
+        await loadedAndRecorded(s);
         blocking = true;
         const refreshing = s.service.refreshRemoteState({ forcePull: true });
-        // The summary's listing is served before the report, so its stamp predates the change.
-        await vi.waitFor(() => expect(s.lists()).toBe(listed + 1));
+        // The Refresh's validate, then its summary, which is held open.
+        await vi.waitFor(() => expect(s.bundleCalls()).toHaveLength(5));
         if (changed) {
             s.files.file(`${STATE}/resources.json`, "{}");
         }
@@ -787,13 +798,6 @@ describe("BundleService remote state checks", () => {
         blocking = false;
         release();
         await refreshing;
-        return listed;
-    }
-
-    /** A load, then a forced refresh: the folder's stamp is recorded as seen. */
-    async function loadedAndRecorded(s: ReturnType<typeof setupWorkspace>) {
-        await loaded(s);
-        await s.service.refreshRemoteState({ forcePull: true });
     }
 
     /**
@@ -827,7 +831,7 @@ describe("BundleService remote state checks", () => {
         await loadedAndRecorded(s);
         blocking = true;
         s.service.validated.invalidate("test");
-        await vi.waitFor(() => expect(s.bundleCalls()).toHaveLength(5));
+        await vi.waitFor(() => expect(s.bundleCalls()).toHaveLength(4));
         if (changed) {
             s.files.file(`${STATE}/resources.json`, "{}");
         }
@@ -839,7 +843,8 @@ describe("BundleService remote state checks", () => {
     }
 
     beforeEach(() => {
-        vi.useFakeTimers({ toFake: ["Date"] });
+        // Both clocks, so that `advanceTimersByTime` moves what a check reads: `performance` (the interval) and `Date`.
+        vi.useFakeTimers({ toFake: ["Date", "performance"] });
         vi.setSystemTime(1_700_000_000_000);
     });
 
@@ -847,7 +852,7 @@ describe("BundleService remote state checks", () => {
         vi.useRealTimers();
     });
 
-    it("the first summary records nothing, so the first check pulls once, with a summary alone", async () => {
+    it("a load records nothing, so the first check pulls once, with a summary alone", async () => {
         const s = setupWorkspace();
         await loaded(s);
         const summaries = () =>
@@ -881,68 +886,193 @@ describe("BundleService remote state checks", () => {
         expect(summaries().at(-1)).toContain("--force-pull");
     });
 
-    it("records a listing that lands after the grace time, so an unchanged folder refreshes nothing", async () => {
+    it("records the folder its listing showed before the read, so a change during the read is seen by the next check", async () => {
         const s = setupWorkspace();
-        await loaded(s);
+        await loadedAndRecorded(s);
         let release!: () => void;
         const gate = new Promise<void>((resolve) => (release = resolve));
-        s.http.on("GET", LIST, async () => {
-            await gate;
-            return {
-                body: {
-                    objects: [
-                        {
-                            path: `${STATE}/resources.json`,
-                            object_type: "FILE",
-                            object_id: 1,
-                            modified_at: 1_700_000_000_500,
-                        },
-                    ],
-                },
-            };
+        s.runner.on(["bundle", "summary"], async (args: string[]) => {
+            if (args.includes("--force-pull")) {
+                await gate;
+            }
+            return { stdout: fixture("job.dev_test.summary.json") };
         });
-        // A forced refresh, whose listing hangs past the grace time.
-        const refreshing = s.service.refreshRemoteState({ forcePull: true });
+        // A deploy elsewhere: the folder changes, and the check's forced read is held open.
+        s.files.file(`${STATE}/resources.json`, "{}");
+        s.later();
+        const checking = s.service.checkRemoteState();
         await vi.waitFor(() => expect(s.bundleCalls()).toHaveLength(4));
-        // The CLI has finished and the listing still hangs: the load is ready, and nothing is recorded yet.
-        await vi.waitFor(() => expect(s.service.deployed.value.status).toBe("ready"), {
-            timeout: 4_000,
-        });
+        // Another deploy writes while the read runs: after the listing, which didn't show it.
+        s.files.file(`${STATE}/resources.json`, "{}");
         release();
-        await refreshing;
+        await checking;
         await s.settle();
+        expect(s.bundleCalls()).toHaveLength(4);
+
+        // The stamp recorded was the first deploy's, so the next check finds the second and reads it.
+        s.later();
+        await s.service.checkRemoteState();
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(5));
+    });
+
+    it("a validate that finishes during a check's forced read leaves the read forced", async () => {
+        const s = setupWorkspace();
+        let remoteDeployed = false;
+        let cacheDeployed = false;
+        let validateOutput = fixture("job.dev_test.validate.json");
+        let gated = false;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        // A plain summary shows the cache; only a `--force-pull` reads what the remote state is.
+        s.runner.on(["bundle", "summary"], async (args: string[]) => {
+            if (args.includes("--force-pull")) {
+                if (gated) {
+                    await gate;
+                }
+                cacheDeployed = remoteDeployed;
+            }
+            return { stdout: summaryOf(cacheDeployed) };
+        });
+        s.runner.on(["bundle", "validate"], () => ({ stdout: validateOutput }));
+        await loadedAndRecorded(s);
+        const job = () =>
+            s.service.deployed.latest?.summary.resources?.jobs?.vscode_integration_test;
+
+        // A deploy elsewhere: the check's forced read starts, and is held open.
+        remoteDeployed = true;
+        s.files.file(`${STATE}/resources.json`, "{}");
+        gated = true;
+        s.later();
+        const checking = s.service.checkRemoteState();
+        await vi.waitFor(() => expect(s.bundleCalls()).toHaveLength(4));
+        // The user saves databricks.yml meanwhile: validate finishes with a new outcome.
+        validateOutput = JSON.stringify({ ...JSON.parse(validateOutput), changed: true });
+        s.service.validated.invalidate("test");
+        // The second validate, which the held read must survive.
+        await vi.waitFor(() =>
+            expect(s.bundleCalls().filter((c) => c === "bundle validate")).toHaveLength(2),
+        );
+        release();
+        await checking;
+        await s.settle();
+
+        // The summary that replaced the held read was still forced, so it shows the remote state.
+        const summaries = s.runner.argv.filter((a) => a[0] === "bundle" && a[1] === "summary");
+        expect(summaries.at(-1)).toContain("--force-pull");
+        expect(job()?.id).toBe("1");
+    });
+
+    it("a deploy that fails before the CLI reads the remote state leaves a change it didn't read unrecorded", async () => {
+        const s = setupWorkspace();
+        let remoteDeployed = false;
+        let cacheDeployed = false;
+        s.runner.on(["bundle", "summary"], (args: string[]) => {
+            if (args.includes("--force-pull")) {
+                cacheDeployed = remoteDeployed;
+            }
+            return { stdout: summaryOf(cacheDeployed) };
+        });
+        await loadedAndRecorded(s);
+        const job = () =>
+            s.service.deployed.latest?.summary.resources?.jobs?.vscode_integration_test;
+
+        // CI deploys: the folder changes, and no check has seen it yet.
+        remoteDeployed = true;
+        s.files.file(`${STATE}/resources.json`, "{}");
+        // This machine's deploy fails before the CLI reads the state: its summary shows the cache.
+        s.runner.on(["bundle", "deploy"], { exitCode: 1, stderr: "Error: cancelled" });
+        await s.service.operations.deploy().catch(() => {});
+        await s.settle();
+        expect(job()?.id).toBeUndefined();
+
+        // The check still sees the change, and reads it.
+        s.later();
+        await s.service.checkRemoteState();
+        await s.settle();
+        expect(job()?.id).toBe("1");
+    });
+
+    it("a Refresh records nothing, so a deploy elsewhere after it is still checked and read", async () => {
+        const s = setupWorkspace();
+        await loadedAndRecorded(s);
+        // validate and a forced summary.
+        await s.service.refreshRemoteState({ forcePull: true });
+        s.files.file(`${STATE}/resources.json`, "{}");
+        s.later();
+        await s.service.checkRemoteState();
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(6));
+    });
+
+    it("a refresh that a check runs and fails leaves the view as it was, and a focus check doesn't run it again", async () => {
+        const s = setupWorkspace();
+        await loadedAndRecorded(s);
+        const shown = s.service.deployed.latest;
+        let failing = true;
+        s.runner.on(["bundle", "summary"], (args: string[]) =>
+            args.includes("--force-pull") && failing
+                ? { exitCode: 1, stderr: "Error: boom" }
+                : { stdout: fixture("job.dev_test.summary.json") },
+        );
+        s.files.file(`${STATE}/resources.json`, "{}");
         s.later();
         await s.service.checkRemoteState();
         await s.settle();
         expect(s.bundleCalls()).toHaveLength(4);
+        // The view keeps the last good summary: a failed refresh doesn't empty it.
+        expect(s.service.deployed.value.status).toBe("error");
+        expect(s.service.deployed.latest).toBe(shown);
+        expect(s.channel.lines).toContain("error: Failed to refresh bundle configuration.");
+
+        // A focus check finds the same listing: it doesn't run the failed refresh again.
+        s.later();
+        await s.service.checkRemoteState();
+        await s.settle();
+        expect(s.bundleCalls()).toHaveLength(4);
+
+        // A deploy's files run it again, and this time it loads.
+        failing = false;
+        s.fileEvents.touch(path.join(s.t.dir, ".databricks/bundle/dev_test/deployment.json"));
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(5));
+        expect(s.service.deployed.value.status).toBe("ready");
     });
 
-    it("checks a target switched back to once its summary settles, so a deploy made meanwhile shows", async () => {
+    it("a folder that a deploy on this machine holds is left alone, and refreshed once its final writes land", async () => {
         const s = setupWorkspace();
-        // dev_test2 has its own state folder, as a target does.
-        const STATE2 = STATE.replace("/dev_test/", "/dev_test2/");
-        s.runner.on(["bundle", "validate"], (args: string[]) => {
-            const config = JSON.parse(fixture("job.dev_test.validate.json"));
-            if (args.includes("dev_test2")) {
-                config.workspace.state_path = STATE2;
-            }
-            return { stdout: JSON.stringify(config) };
-        });
         await loadedAndRecorded(s);
-        await s.project.selectTarget("dev_test2");
-        // dev_test2 has no recorded stamp, so its check pulls once.
-        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(7));
-        // A deploy to dev_test while it isn't selected.
-        s.files.file(`${STATE}/resources.json`, "{}");
-        await s.project.selectTarget("dev_test");
-        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(10));
+        const lock = `${STATE}/deploy.lock`;
+        const deployment = path.join(s.t.dir, ".databricks/bundle/dev_test/deployment.json");
+        const resources = path.join(s.t.dir, ".databricks/bundle/dev_test/resources.json");
+        // A deploy elsewhere starts: it takes the lock, and its start rewrites the state.
+        s.files.file(lock, "{}");
+        s.files.file(`${STATE}/resources.json`, '{"pulling":true}');
+        s.fileEvents.touch(deployment);
+        await s.settle();
+        expect(s.bundleCalls()).toHaveLength(3);
+        expect(s.lists()).toBe(2);
+
+        // It ends: the lock goes, and its final writes trigger the check.
+        s.files.objects.delete(lock);
+        s.files.file(`${STATE}/resources.json`, '{"deployed":true}');
+        s.fileEvents.touch(resources);
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(4));
+        expect(s.bundleCalls().at(-1)).toBe("bundle summary");
+        expect(s.lists()).toBe(3);
+    });
+
+    it("keeps each clone of a bundle apart: a second clone sharing the state folder is checked against its own record", async () => {
+        const s = setupWorkspace();
+        await loadedAndRecorded(s);
+        // A second clone of the same bundle: the same target, workspace and state folder.
+        const clone = tempDir();
+        clone.write("databricks.yml", BUNDLE);
+        s.folders.set([clone.dir]);
+        // The clone has no record yet, so its switch-in check reads the state, whatever the first clone recorded.
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(6));
         const summaries = s.runner.argv.filter((a) => a[0] === "bundle" && a[1] === "summary");
-        // The switch back shows the cache; the check after it pulls.
-        expect(summaries.at(-2)).not.toContain("--force-pull");
         expect(summaries.at(-1)).toContain("--force-pull");
     });
 
-    it("a plain summary after a deploy elsewhere leaves a refresh pending, which a check runs with --force-pull", async () => {
+    it("a validate's new output shows the cache until a check reads the remote state", async () => {
         const s = setupWorkspace();
         // The CLI's cache: a plain summary shows it, and only --force-pull reads the remote state.
         let remoteDeployed = false;
@@ -962,24 +1092,128 @@ describe("BundleService remote state checks", () => {
         s.files.file(`${STATE}/resources.json`, "{}");
         validateOutput = JSON.stringify({ ...JSON.parse(validateOutput), changed: true });
         s.service.validated.invalidate("test");
-        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(6));
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(5));
         const job = () =>
             s.service.deployed.latest?.summary.resources?.jobs?.vscode_integration_test;
         expect(job()?.id).toBeUndefined();
 
         s.later();
         await s.service.checkRemoteState();
-        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(7));
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(6));
         expect(job()?.id).toBe("1");
     });
+
+    it("checks a target switched back to once its summary settles, so a deploy made meanwhile shows", async () => {
+        const s = setupWorkspace();
+        // dev_test2 has its own state folder, as a target does.
+        const STATE2 = STATE.replace("/dev_test/", "/dev_test2/");
+        s.runner.on(["bundle", "validate"], (args: string[]) => {
+            const config = JSON.parse(fixture("job.dev_test.validate.json"));
+            if (args.includes("dev_test2")) {
+                config.workspace.state_path = STATE2;
+            }
+            return { stdout: JSON.stringify(config) };
+        });
+        await loadedAndRecorded(s);
+        await s.project.selectTarget("dev_test2");
+        // dev_test2 has no recorded stamp, so its check pulls once.
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(6));
+        // A deploy to dev_test while it isn't selected.
+        s.files.file(`${STATE}/resources.json`, "{}");
+        await s.project.selectTarget("dev_test");
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(9));
+        const summaries = s.runner.argv.filter((a) => a[0] === "bundle" && a[1] === "summary");
+        // The switch back shows the cache; the check after it pulls.
+        expect(summaries.at(-2)).not.toContain("--force-pull");
+        expect(summaries.at(-1)).toContain("--force-pull");
+    });
+
+    it("a reload cut short by a switch to another target records nothing, so the switch back reads the folder again", async () => {
+        const s = setupWorkspace();
+        await loadedAndRecorded(s);
+        // A deploy elsewhere changes the folder; the check's forced read for this target is held open.
+        s.files.file(`${STATE}/resources.json`, "{}");
+        let holding = true;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        s.runner.on(["bundle", "summary"], async (args: string[]) => {
+            if (holding && args.includes("--force-pull")) {
+                await gate;
+            }
+            return { stdout: fixture("job.dev_test.summary.json") };
+        });
+        const forced = () =>
+            s.runner.argv.filter(
+                (a) => a[0] === "bundle" && a[1] === "summary" && a.includes("--force-pull"),
+            ).length;
+        s.later();
+        const checking = s.service.checkRemoteState();
+        await vi.waitFor(() => expect(forced()).toBe(2));
+        // The user switches to dev_test2: the reload is cut short and resolves as idle.
+        await s.project.selectTarget("dev_test2");
+        holding = false;
+        await checking;
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(7));
+        // Back to dev_test: nothing was recorded for it, so its check reads the folder.
+        await s.project.selectTarget("dev_test");
+        await s.settleUntil(() => expect(forced()).toBe(4));
+        const summaries = s.runner.argv.filter((a) => a[0] === "bundle" && a[1] === "summary");
+        expect(summaries.at(-1)).toContain("--force-pull");
+        release();
+    });
+
+    it("two targets that share a state folder keep separate records", async () => {
+        const s = setupWorkspace();
+        await loadedAndRecorded(s);
+        // dev_test2 names the same state folder, as an explicit `workspace.state_path` can.
+        await s.project.selectTarget("dev_test2");
+        // dev_test2 has no record of its own, so its check reads the folder, whatever dev_test recorded.
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(6));
+        const summaries = s.runner.argv.filter((a) => a[0] === "bundle" && a[1] === "summary");
+        expect(summaries.at(-1)).toContain("--force-pull");
+    });
+
+    it("switching targets lifts a failed refresh's hold, so switching back reads the folder at once", async () => {
+        const s = setupWorkspace();
+        await loadedAndRecorded(s);
+        s.files.file(`${STATE}/resources.json`, "{}");
+        let failing = true;
+        s.runner.on(["bundle", "summary"], (args: string[]) =>
+            args.includes("--force-pull") && failing
+                ? { exitCode: 1, stderr: "Error: boom" }
+                : { stdout: fixture("job.dev_test.summary.json") },
+        );
+        s.later();
+        await s.service.checkRemoteState();
+        await s.settle();
+        expect(s.service.deployed.value.status).toBe("error");
+        failing = false;
+        // dev_test2's validate fails, so it never refreshes and can't clear the hold: only the switch can.
+        s.runner.on(["bundle", "validate"], (args: string[]) =>
+            args.includes("dev_test2")
+                ? { exitCode: 1, stderr: "Error: no dev_test2" }
+                : { stdout: fixture("job.dev_test.validate.json") },
+        );
+        await s.project.selectTarget("dev_test2");
+        // Its validate's error still gets a plain summary, and nothing else: no check runs for it.
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(6));
+        // Back within the five minutes' hold: the switch lifted it, so the folder is read at once.
+        await s.project.selectTarget("dev_test");
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(9));
+        const summaries = s.runner.argv.filter((a) => a[0] === "bundle" && a[1] === "summary");
+        expect(summaries.at(-1)).toContain("--force-pull");
+        expect(s.service.deployed.value.status).toBe("ready");
+    });
+
     it("refreshes when a folder that didn't exist is created by a deploy elsewhere", async () => {
         const s = setupWorkspace({ deployed: false });
         await loadedAndRecorded(s);
         s.files.file(`${STATE}/resources.json`, "{}");
         s.later();
         await s.service.checkRemoteState();
-        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(5));
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(4));
     });
+
     it("is silent when the folder can't be read: no CLI call, no error", async () => {
         const s = setupWorkspace();
         await loaded(s);
@@ -995,35 +1229,34 @@ describe("BundleService remote state checks", () => {
         expect(s.channel.lines.filter((l) => l.startsWith("error:"))).toEqual([]);
     });
 
-    it("leaves deployed ready while a listing hangs, once the grace time has passed", async () => {
+    it("a Refresh isn't held up by a check whose listing hangs", async () => {
         const s = setupWorkspace();
+        await loaded(s);
         let release!: () => void;
         const gate = new Promise<void>((resolve) => (release = resolve));
-        await loaded(s);
         s.http.on("GET", LIST, async () => {
             await gate;
-            return {
-                status: 404,
-                body: { error_code: "RESOURCE_DOES_NOT_EXIST", message: "gone" },
-            };
+            return { body: {} };
         });
-        const refreshing = s.service.refreshRemoteState({ forcePull: true });
-        await vi.waitFor(() => expect(s.bundleCalls()).toHaveLength(4));
-        // The CLI has finished and the listing still hangs: deployed doesn't wait for it.
-        await vi.waitFor(() => expect(s.service.deployed.value.status).toBe("ready"), {
-            timeout: 4_000,
-        });
+        s.later();
+        const checking = s.service.checkRemoteState();
+        await vi.waitFor(() => expect(s.lists()).toBe(1));
+        await s.service.refreshRemoteState({ forcePull: true });
+        expect(s.service.deployed.value.status).toBe("ready");
         release();
-        await refreshing;
+        await checking;
+        await s.settle();
     });
-    it("sees a deploy elsewhere through the target's files, without a focus change", async () => {
+
+    it("a deploy's local file writes trigger a check that reads the remote change, without a focus change", async () => {
         const s = setupWorkspace();
         await loadedAndRecorded(s);
         s.files.file(`${STATE}/resources.json`, "{}");
         s.fileEvents.touch(path.join(s.t.dir, ".databricks/bundle/dev_test/deployment.json"));
-        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(5));
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(4));
     });
-    it("a deploy on this machine writes its files, and causes no extra refresh", async () => {
+
+    it("a deploy on this machine costs one forced read after it, and is recorded after that", async () => {
         const s = setupWorkspace();
         let release!: () => void;
         const gate = new Promise<void>((resolve) => (release = resolve));
@@ -1036,45 +1269,50 @@ describe("BundleService remote state checks", () => {
             await gate;
             return {};
         });
-        await loaded(s);
+        await loadedAndRecorded(s);
 
         const deploying = s.service.operations.deploy();
         await vi.waitFor(() => expect(s.bundleCalls()).toContain("bundle deploy"));
-        // The files' settle time passes while the deploy runs.
+        // The files' settle time passes while the deploy runs: nothing is checked.
         await s.settle();
         release();
         await deploying;
-        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(4));
+        // The deploy's own summary, then the check its files kept: the folder changed, so one forced read.
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(6));
         await s.settle();
-        expect(s.bundleCalls()).toHaveLength(4);
+        // Recorded now: a later check finds nothing new.
+        s.later();
+        await s.service.checkRemoteState();
+        await s.settle();
+        expect(s.bundleCalls()).toHaveLength(6);
     });
 
     it("checks a change reported during a summary once it settles, and refreshes it", async () => {
         const s = setupWorkspace();
         await reportDuringSummary(s, true);
-        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(5));
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(6));
     });
 
     it("checks a report made during a summary once, and refreshes nothing when unchanged", async () => {
         const s = setupWorkspace();
-        const listed = await reportDuringSummary(s, false);
+        await reportDuringSummary(s, false);
         await new Promise((resolve) => setTimeout(resolve, 30));
-        expect(s.bundleCalls()).toHaveLength(4);
-        // The refresh's own listing, then one check once the summary settled.
-        expect(s.lists()).toBe(listed + 2);
+        expect(s.bundleCalls()).toHaveLength(5);
+        // The baseline's listing, then one check once the refresh loaded: the Refresh itself lists nothing.
+        expect(s.lists()).toBe(2);
     });
 
     it("checks a report kept while validate runs once it completes, and refreshes a change", async () => {
         const s = setupWorkspace();
         await reportDuringValidate(s, true);
-        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(6));
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(5));
     });
 
     it("checks a report kept while validate runs once it completes, and refreshes nothing when unchanged", async () => {
         const s = setupWorkspace();
         await reportDuringValidate(s, false);
         await s.settleUntil(() => expect(s.lists()).toBe(2));
-        expect(s.bundleCalls()).toHaveLength(5);
+        expect(s.bundleCalls()).toHaveLength(4);
     });
 
     it("checks nothing while signed out", async () => {
@@ -1085,17 +1323,17 @@ describe("BundleService remote state checks", () => {
         expect(s.bundleCalls()).toEqual([]);
     });
 
-    it("checks nothing while a deploy runs, and the deploy's summary is the next baseline", async () => {
+    it("checks nothing while a deploy runs, and the first check after it refreshes once", async () => {
         const s = setupWorkspace();
         let release!: () => void;
         const gate = new Promise<void>((resolve) => (release = resolve));
-        // The deploy rewrites the state, then waits: the summary it ends in must record the new stamp.
+        // The deploy rewrites the state, then waits.
         s.runner.on(["bundle", "deploy"], async () => {
             s.files.file(`${STATE}/resources.json`, '{"deployed":true}');
             await gate;
             return {};
         });
-        await loaded(s);
+        await loadedAndRecorded(s);
 
         const deploying = s.service.operations.deploy();
         await vi.waitFor(() => expect(s.bundleCalls()).toContain("bundle deploy"));
@@ -1106,10 +1344,11 @@ describe("BundleService remote state checks", () => {
 
         release();
         await deploying;
-        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(4));
-        // The state the deploy left is the baseline: a check now finds nothing new.
+        // The deploy's plain summary, then the kept check: the folder changed, so one forced read.
+        await s.settleUntil(() => expect(s.bundleCalls()).toHaveLength(6));
         s.later();
         await s.service.checkRemoteState();
-        expect(s.bundleCalls()).toHaveLength(4);
+        await s.settle();
+        expect(s.bundleCalls()).toHaveLength(6);
     });
 });

@@ -90,4 +90,23 @@ describe("DeployFilesWatch", () => {
         expect(s.changed).not.toHaveBeenCalled();
         expect(s.files.watchers.size).toBe(0);
     });
+
+    it("matches the root's drive letter whatever its case, as the platform compares paths", async () => {
+        const files = new FakeFileEvents();
+        const changed = vi.fn();
+        const watch = new DeployFilesWatch({ files, changed, log: fakeLog() });
+        watch.follow("C:/home/me/project", "dev");
+        // The watcher reports the drive letter in lower case. The fake watcher's own base check is
+        // case-sensitive on this platform, so the report is handed to the watcher's callback directly.
+        const onEvent = [...files.watchers][0]!.onEvent;
+        const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+        Object.defineProperty(process, "platform", { value: "win32" });
+        try {
+            onEvent("c:/home/me/project/.databricks/bundle/dev/deployment.json");
+        } finally {
+            Object.defineProperty(process, "platform", platform);
+        }
+        await vi.advanceTimersByTimeAsync(DEPLOY_SETTLE_MS);
+        expect(changed).toHaveBeenCalledTimes(1);
+    });
 });
