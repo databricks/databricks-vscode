@@ -3,6 +3,7 @@ import {
     connectionSummary,
     type ConnectionState,
     type ConnectionSummary,
+    type WorkspaceRecord,
 } from "../../kernel/connection/ConnectionService";
 import type { FeatureAction, Kernel, ProjectSession } from "../../kernel/feature";
 import {
@@ -211,6 +212,17 @@ type Place = Known | { readonly kind: "none" } | { readonly kind: "unknown"; rea
 
 const unknownPlace = (why: string): Place => ({ kind: "unknown", why });
 
+/** A workspace the window is on, as the guard places it: its profile names it only when the profile owns its ID. */
+function placeOfWorkspace(w: WorkspaceRecord, profiles: readonly ProfileInfo[] | undefined): Known {
+    const owner = profiles?.find((p) => p.name === w.profile);
+    return {
+        kind: "known",
+        host: w.host,
+        workspaceId: w.workspaceId,
+        profile: ownsWorkspace(owner, w.workspaceId) ? w.profile : undefined,
+    };
+}
+
 /** Whether `profile` owns the workspace ID `id`: its own ID, or no ID on either side. */
 const ownsWorkspace = (profile: ProfileInfo | undefined, id: string | undefined): boolean =>
     profile !== undefined && profile.workspaceId === id;
@@ -295,8 +307,9 @@ function relationOf(a: Known, b: Known): "same" | "other" | "unknown" {
  * The agent's policy, as the tool's guard. A target that names another workspace
  * than the window's, or one whose workspace can't be told, is refused. Both sides
  * are placed as the connection places them. The window is placed by its
- * connection, or while it has none, by its selected target. The picker selects
- * through `run`, without this.
+ * connection, or while it has none, by its selected target, unless that names no
+ * workspace: then by the workspace the connection last had it on. The picker
+ * selects through `run`, without this.
  */
 async function refuseAnotherWorkspace(
     target: string,
@@ -339,27 +352,24 @@ async function refuseAnotherWorkspace(
         connectionInputsOf(chosen, await kernel.project.overridesOf(chosen.name)),
         profiles,
     );
-    // The window, read after the last await: its connection, or else its selected target
-    // with the overrides the connection uses for it.
+    // The window, read after the last await: its connection; else its selected target's
+    // workspace, unless that names none; else the workspace it was last on. A sign-out keeps
+    // that record, so a target that names none can't make the window forget where it was.
     const connected = kernel.connection.connection;
     const selected = selectedTarget({ project, target: kernel.project.target.value });
-    const connectedProfile = profiles?.find((p) => p.name === connected?.profile);
+    const selectedPlace: Place =
+        selected === undefined
+            ? { kind: "none" }
+            : placeOfTarget(connectionInputsOf(selected, kernel.project.overrides.value), profiles);
+    const remembered = kernel.connection.lastWorkspace;
     const here: Place =
         connected !== undefined
-            ? {
-                  kind: "known",
-                  host: connected.host,
-                  workspaceId: connected.workspaceId,
-                  profile: ownsWorkspace(connectedProfile, connected.workspaceId)
-                      ? connected.profile
-                      : undefined,
-              }
-            : selected === undefined
-              ? { kind: "none" }
-              : placeOfTarget(
-                    connectionInputsOf(selected, kernel.project.overrides.value),
-                    profiles,
-                );
+            ? placeOfWorkspace(connected, profiles)
+            : selectedPlace.kind !== "none"
+              ? selectedPlace
+              : remembered !== undefined
+                ? placeOfWorkspace(remembered, profiles)
+                : { kind: "none" };
 
     // Unknown is refused first: a target that names a workspace the guard can't place
     // is refused even when the window has nothing to compare it with.

@@ -652,6 +652,113 @@ describe("databricks_select_target", () => {
         kernel.dispose();
     });
 
+    it("refuses another workspace after a target that names none: the window keeps the workspace it was on", async () => {
+        // Louis's repro: a target with no workspace signs the window out, and the next call moved it.
+        const { kernel } = await bundleWindow(
+            `  local: {mode: development}\n  elsewhere: {mode: development, workspace: {host: ${ELSEWHERE}}}\n`,
+            { profiles: ELSEWHERE_PROFILE },
+        );
+        await when(kernel.connection.state, (s) => hostOf(s) === HOST);
+        await refused(
+            kernel,
+            "elsewhere",
+            `The target "elsewhere" is in another workspace (${ELSEWHERE}) than this window's (${HOST}).`,
+        );
+
+        await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "local" });
+        await when(kernel.connection.state, (s) => s.status === "signedOut");
+        await refused(
+            kernel,
+            "elsewhere",
+            `The target "elsewhere" is in another workspace (${ELSEWHERE}) than this window's (${HOST}).`,
+        );
+        kernel.dispose();
+    });
+
+    it("allows the window's own target again after a target that names none", async () => {
+        const { kernel } = await bundleWindow("  local: {mode: development}\n");
+
+        await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "local" });
+        await when(kernel.connection.state, (s) => s.status === "signedOut");
+        await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "dev" });
+        expect(kernel.project.target.value).toBe("dev");
+        await when(kernel.connection.state, (s) => hostOf(s) === HOST);
+        kernel.dispose();
+    });
+
+    it("refuses another workspace after a target that names none, for a window the user signed out of its target from the start", async () => {
+        const { kernel } = await bundleWindow(
+            `  local: {mode: development}\n  elsewhere: {mode: development, workspace: {host: ${ELSEWHERE}}}\n`,
+            { profiles: ELSEWHERE_PROFILE, overrides: { dev: { signedOut: true } } },
+        );
+        await when(kernel.connection.state, (s) => s.status === "signedOut");
+
+        await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "local" });
+        await refused(
+            kernel,
+            "elsewhere",
+            `The target "elsewhere" is in another workspace (${ELSEWHERE}) than this window's (${HOST}).`,
+        );
+        kernel.dispose();
+    });
+
+    it("refuses another workspace after the user signs out of a connected window's target, then a target that names none", async () => {
+        const { kernel } = await bundleWindow(
+            `  local: {mode: development}\n  elsewhere: {mode: development, workspace: {host: ${ELSEWHERE}}}\n`,
+            { profiles: ELSEWHERE_PROFILE },
+        );
+        await when(kernel.connection.state, (s) => hostOf(s) === HOST);
+        await kernel.project.saveOverride("signedOut", true);
+        await when(kernel.connection.state, (s) => s.status === "signedOut");
+
+        await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "local" });
+        await refused(
+            kernel,
+            "elsewhere",
+            `The target "elsewhere" is in another workspace (${ELSEWHERE}) than this window's (${HOST}).`,
+        );
+        kernel.dispose();
+    });
+
+    it("refuses a target whose profile is missing, and the window stays where it was for the next call", async () => {
+        const { kernel } = await bundleWindow(
+            `  nowhere: {mode: development, workspace: {profile: missing}}\n  elsewhere: {mode: development, workspace: {host: ${ELSEWHERE}}}\n`,
+            { profiles: ELSEWHERE_PROFILE },
+        );
+        await when(kernel.connection.state, (s) => hostOf(s) === HOST);
+        await refused(
+            kernel,
+            "nowhere",
+            `The target "nowhere" names profile "missing", which isn't in the user's Databricks config`,
+        );
+        await refused(
+            kernel,
+            "elsewhere",
+            `The target "elsewhere" is in another workspace (${ELSEWHERE}) than this window's (${HOST}).`,
+        );
+        kernel.dispose();
+    });
+
+    it("allows the first connection of a window that has never been on a workspace, even after a target that names none", async () => {
+        // The residual: nothing has ever placed the window, so there is nothing for this call to move it from.
+        const { kernel } = await bundleWindow(
+            `  local: {mode: development}\n  elsewhere: {mode: development, workspace: {host: ${ELSEWHERE}}}\n`,
+            { profiles: ELSEWHERE_PROFILE, noDefault: true },
+        );
+
+        await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "local" });
+        await invokeTool(SELECT_BUNDLE_TARGET.tool.name, { target: "elsewhere" });
+        expect(kernel.project.target.value).toBe("elsewhere");
+        await when(kernel.connection.state, (s) => hostOf(s) === ELSEWHERE);
+        // From its first connection on, the window is on elsewhere, so going back is refused.
+        await refused(
+            kernel,
+            "dev",
+            `The target "dev" is in another workspace (${HOST}) than this window's (${ELSEWHERE}).`,
+        );
+        kernel.dispose();
+    });
+
     for (const c of unifiedCases) {
         it(c.name, async () => {
             const { kernel } = await bundleWindow(c.targets, c.options);
