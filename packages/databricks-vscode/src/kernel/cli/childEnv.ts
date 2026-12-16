@@ -1,3 +1,5 @@
+import { envKey, platformPath } from "../../platform/process";
+
 /**
  * The environment of every child process. A pure
  * function: CLI calls, terminals, debug sessions and the env file all build
@@ -86,6 +88,13 @@ export interface ChildEnvInputs {
      * could send the session's token to a host the target guard never saw.
      */
     readonly bundleRoot?: string;
+    /**
+     * The project's selected Python interpreter, for bundle CLI calls. Its
+     * folder goes first on PATH, as 2.x's bundle calls had it: without
+     * `venv_path`, the CLI's Python steps (Python-defined resources, wheel
+     * builds) run the first `python3` on PATH.
+     */
+    readonly interpreter?: string;
 }
 
 export type ChildCompute =
@@ -139,7 +148,10 @@ export const AMBIENT_AUTH_VARIABLES = [
     "GOOGLE_CREDENTIALS",
 ] as const;
 
-export function childEnv(inputs: ChildEnvInputs): Record<string, string> {
+export function childEnv(
+    inputs: ChildEnvInputs,
+    platform: NodeJS.Platform = process.platform,
+): Record<string, string> {
     const environment = inputs.environment ?? (inputs.cli !== undefined ? "cli" : "hostAndProxy");
     // Read from `base`, so the curated drop below doesn't change what the overlay sees.
     const proxy = environment === "inherited" ? {} : proxyVariables(inputs.base, inputs.proxy);
@@ -188,6 +200,15 @@ export function childEnv(inputs: ChildEnvInputs): Record<string, string> {
     }
 
     Object.assign(env, proxy);
+
+    if (inputs.interpreter !== undefined) {
+        const p = platformPath(platform);
+        const key = envKey(env, "PATH", platform);
+        const rest = env[key];
+        env[key] = rest
+            ? `${p.dirname(inputs.interpreter)}${p.delimiter}${rest}`
+            : p.dirname(inputs.interpreter);
+    }
 
     if (inputs.cli !== undefined) {
         env.DATABRICKS_OUTPUT_FORMAT = "json";

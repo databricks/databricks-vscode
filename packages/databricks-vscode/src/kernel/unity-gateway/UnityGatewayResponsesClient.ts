@@ -19,6 +19,7 @@ export interface ResponsesRequest {
     tools?: ResponsesFunctionTool[];
     tool_choice?: "auto" | "required";
     max_output_tokens?: number;
+    prompt_cache_key?: string;
     stream: true;
 }
 

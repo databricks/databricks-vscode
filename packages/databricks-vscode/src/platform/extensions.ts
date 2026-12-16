@@ -136,9 +136,13 @@ export class ExtensionDependencies implements Disposable {
      * start (logged). One that starts but doesn't get ready is still used
      * (logged): ms-python's readiness fails when its language server can't
      * start, and the rest of its API works. VS Code shares one activation
-     * between callers, so nothing is cached here.
+     * between callers, so nothing is cached here. `{ready: false}` resolves
+     * once it has started, for reads that don't need the rest.
      */
-    async activate<T>(dep: ExtensionDependency): Promise<T | undefined> {
+    async activate<T>(
+        dep: ExtensionDependency,
+        options: { readonly ready?: boolean } = {},
+    ): Promise<T | undefined> {
         const extension = this.host.get(dep.id);
         if (extension === undefined) {
             return undefined;
@@ -149,6 +153,9 @@ export class ExtensionDependencies implements Disposable {
         } catch (e) {
             this.log.error(`Can't load the ${dep.name} extension`, e);
             return undefined;
+        }
+        if (options.ready === false) {
+            return exports as T;
         }
         try {
             await dep.ready?.(exports);

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { CancelledError, isCancellation } from "../../platform/errors";
-import { disposeAll, type Disposable } from "../../platform/event";
+import { disposeAll, type Disposable, type Event } from "../../platform/event";
 import type { Logger } from "../../platform/log";
 import { Resource, type State } from "../../platform/reactive";
 import { CliError, type Cli } from "../cli/Cli";
@@ -50,6 +50,8 @@ export interface BundleServiceDeps {
     readonly connection: State<ConnectionState>;
     /** Whether the target may run bundle commands here; a paused one is neither validated nor summarised. */
     readonly access?: State<TargetAccessState>;
+    /** A project root whose bundle calls' interpreter changed: its bundle validates again. */
+    readonly interpreterChanged?: Event<string>;
     readonly cli: Cli;
     /**
      * The environment of a bundle CLI call for this connection, these
@@ -87,12 +89,13 @@ interface Inputs extends BundleTarget {
 /**
  * The bundle pipeline. A project session with a
  * target and a connection is validated whenever a bundle file, the target,
- * the target's variable overrides or the connection changes; `bundle summary` then runs only if validate's
- * outcome changed. A burst of saves therefore starts at most two processes,
- * a newer validate aborts the one in flight, and reading never starts a CLI
- * process or a workspace call. A remote state check (`RemoteStateWatch`) is
- * not CLI-only either: it lists the target's state folder, a workspace call of
- * its own, and refreshes the summary only when the folder changed.
+ * the target's variable overrides, the connection or the interpreter changes;
+ * `bundle summary` then runs only if validate's outcome changed. A burst of
+ * saves therefore starts at most two processes, a newer validate aborts the
+ * one in flight, and reading never starts a CLI process or a workspace call.
+ * A remote state check (`RemoteStateWatch`) is not CLI-only either: it lists
+ * the target's state folder, a workspace call of its own, and refreshes the
+ * summary only when the folder changed.
  * While a deploy or destroy runs (`operations`), no summary starts; one
  * runs when it ends.
  *
@@ -199,6 +202,15 @@ export class BundleService implements Disposable {
         );
         if (this.deps.access !== undefined) {
             this.disposables.push(this.deps.access.onDidChange(() => this.update()));
+        }
+        if (this.deps.interpreterChanged !== undefined) {
+            this.disposables.push(
+                this.deps.interpreterChanged((root) => {
+                    if (this.inputs?.root === root) {
+                        this.validated.invalidate("interpreter changed");
+                    }
+                }),
+            );
         }
         this.update();
     }

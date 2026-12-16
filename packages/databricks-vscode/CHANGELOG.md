@@ -2,6 +2,10 @@
 
 ## packages/databricks-vscode
 
+### New
+
+- **AI agents can read the extension's state.** In GitHub Copilot's agent mode, the "Get Databricks project state" tool (`#databricksProjectState`) tells the agent which workspace, user and profile this window is signed in with, the bundle project and its target, and the compute code runs on, as the Connection and Project views show them. It also names the Workspace file system and Unity Catalog views when you can open them, so the agent can point you to them. It doesn't contact the workspace, and it never passes on tokens or other credentials.
+
 ### Fixed
 
 - The Project view's Resources update by themselves after a `bundle deploy` or `bundle destroy` run outside the extension. On this machine (a terminal, an AI agent or another tool) they update a few seconds after the run ends; after a deploy elsewhere, such as in CI or by a colleague on a shared target, they update when the window regains focus. A destroy elsewhere still shows the resources, as the CLI keeps its local copy when the remote state is gone.

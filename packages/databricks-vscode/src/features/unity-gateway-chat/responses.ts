@@ -26,6 +26,8 @@ import { IncompleteReplyError, StreamError, UnfinishedReplyError } from "./reply
  * A streaming Responses request with the whole conversation: the route keeps
  * no state between turns. Tool schemas are sent as given. The output is capped
  * only when a cap is given: without one, the gateway applies its default.
+ * With a cache key, the gateway caches a Claude prompt up to its last block,
+ * which it doesn't without one; GPT caches either way.
  * Ported from the old extension.
  */
 export function toResponsesRequest(
@@ -33,6 +35,7 @@ export function toResponsesRequest(
     messages: readonly LanguageModelChatRequestMessage[],
     options: ProvideLanguageModelChatResponseOptions,
     maxOutputTokens?: number,
+    promptCacheKey?: string,
 ): ResponsesRequest {
     const tools = (options.tools ?? []).map((tool): ResponsesFunctionTool => ({
         type: "function",
@@ -54,6 +57,7 @@ export function toResponsesRequest(
                 options.toolMode === LanguageModelChatToolMode.Required ? "required" : "auto",
         }),
         ...(maxOutputTokens !== undefined && { max_output_tokens: maxOutputTokens }),
+        ...(promptCacheKey !== undefined && { prompt_cache_key: promptCacheKey }),
         stream: true,
     };
 }

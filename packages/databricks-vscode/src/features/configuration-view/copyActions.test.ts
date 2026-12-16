@@ -59,7 +59,7 @@ describe("stampCopyKind", () => {
             "Python Environment",
             "Install AI tools",
             "Select compute",
-            "Serverless",
+            "Compute",
             "Agents",
             "AI tools",
         ]) {

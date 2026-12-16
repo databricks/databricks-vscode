@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { registerFeatures, startFeatures } from "../../kernel/feature";
 import { disposeAll } from "../../platform/event";
@@ -154,6 +155,30 @@ describe("sync", () => {
             "[VSCODE] sync command args: bundle,sync,--target,dev,--watch,--output,json\r\n",
         );
         expect((await s.state())?.description).toBe("IN_PROGRESS");
+        s.kernel.dispose();
+    });
+
+    it("puts the project's selected Python interpreter first on PATH, as the other bundle calls do", async () => {
+        const s = await setup();
+        const interpreter = s.t.write("venv/bin/python", "");
+        s.kernel.provideInterpreter({
+            executable: async (root) => (root === s.root ? interpreter : undefined),
+        });
+        await s.run(SYNC_START);
+        expect(s.syncs()[0]!.options.env?.PATH).toBe(path.dirname(interpreter));
+        s.kernel.dispose();
+    });
+
+    it("starts no CLI when stopped while it waits for the interpreter", async () => {
+        const s = await setup();
+        s.kernel.provideInterpreter({ executable: () => new Promise<undefined>(() => {}) });
+        const starting = s.run(SYNC_START);
+        await vi.waitFor(async () => expect((await s.state())?.description).toBe("IN_PROGRESS"));
+        await s.run(SYNC_STOP);
+        await starting;
+        expect(s.syncs()).toEqual([]);
+        expect(vscode.tasks).toEqual([]);
+        expect((await s.state())?.description).toBe("STOPPED");
         s.kernel.dispose();
     });
 

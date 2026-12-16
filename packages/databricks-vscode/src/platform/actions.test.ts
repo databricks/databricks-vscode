@@ -1,0 +1,224 @@
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { fakeLog } from "../test-support/fakes";
+import {
+    ActionRegistry,
+    TOOL_RESULT_LIMIT,
+    type ActionSpec,
+    type LanguageModelTool,
+    type ToolInvocation,
+} from "./actions";
+import { CancelledError, UserFacingError } from "./errors";
+
+interface Context {
+    readonly greeting: string;
+}
+
+const INPUT = z.object({ name: z.string().describe("Who to greet") });
+
+/** An action whose `run` the test decides; it records the input and signal it got. */
+function spec(
+    run: ActionSpec<Context, typeof INPUT, string>["run"] = async (input, { greeting }) =>
+        `${greeting}, ${input.name}`,
+): ActionSpec<Context, typeof INPUT, string> & { calls: unknown[] } {
+    const calls: unknown[] = [];
+    return {
+        calls,
+        id: "test.greet",
+        input: INPUT,
+        run: (input, context) => {
+            calls.push({ input, aborted: context.signal.aborted });
+            return run(input, context);
+        },
+        tool: {
+            name: "test_greet_person",
+            displayName: "Greet",
+            modelDescription: "Greets a person.",
+            userDescription: "Greets a person.",
+            toolReferenceName: "testGreet",
+            invocationMessage: "Greeting",
+            result: (text) => `Said: ${text}`,
+        },
+    };
+}
+
+function setup() {
+    const tools = new Map<string, LanguageModelTool>();
+    const invocations: ToolInvocation[] = [];
+    const log = fakeLog();
+    let clock = 0;
+    const registry = new ActionRegistry<Context>(
+        {
+            registerTool: (name, tool) => {
+                tools.set(name, tool);
+                return { dispose: () => tools.delete(name) };
+            },
+        },
+        (e) => invocations.push(e),
+        log,
+        () => (clock += 5),
+    );
+    const invoke = (input: unknown, signal = new AbortController().signal) =>
+        tools.get("test_greet_person")!.invoke(input, signal);
+    return { registry, tools, invocations, log, invoke };
+}
+
+describe("ActionRegistry", () => {
+    it("runs the action with its validated input and the context, and returns the tool's text", async () => {
+        const t = setup();
+        const action = spec();
+        t.registry.register(action, { greeting: "Hello" });
+
+        expect(t.tools.get("test_greet_person")!.prepare()).toEqual({
+            invocationMessage: "Greeting",
+        });
+        await expect(t.invoke({ name: "Ada", extra: true })).resolves.toBe("Said: Hello, Ada");
+        // Unknown keys are dropped, as zod's objects do.
+        expect(action.calls).toEqual([{ input: { name: "Ada" }, aborted: false }]);
+        expect(t.invocations).toEqual([{ tool: "test_greet_person", success: true, duration: 5 }]);
+    });
+
+    it("answers input that doesn't match with what is wrong, without running the action", async () => {
+        const t = setup();
+        const action = spec();
+        t.registry.register(action, { greeting: "Hello" });
+
+        await expect(t.invoke({ name: 3 })).rejects.toThrow(
+            /^The input isn't valid: name: Invalid input: expected string, received number\.$/,
+        );
+        await expect(t.invoke(undefined)).rejects.toThrow(/^The input isn't valid: name: /);
+        expect(action.calls).toEqual([]);
+        expect(t.invocations.map((i) => [i.success, i.errorCode])).toEqual([
+            [false, "INVALID_INPUT"],
+            [false, "INVALID_INPUT"],
+        ]);
+    });
+
+    it("answers with the refusal instead of running a refused action", async () => {
+        const t = setup();
+        const action = spec();
+        t.registry.register(
+            action,
+            { greeting: "Hello" },
+            () => new UserFacingError("UNAVAILABLE_HERE", "Not here. Do it there."),
+        );
+
+        await expect(t.invoke({ name: "Ada" })).rejects.toThrow(/^Not here\. Do it there\.$/);
+        expect(action.calls).toEqual([]);
+        expect(t.invocations[0]).toMatchObject({ success: false, errorCode: "UNAVAILABLE_HERE" });
+    });
+
+    it("answers a UserFacingError with its message, logs it, and shows nothing", async () => {
+        const t = setup();
+        t.registry.register(
+            spec(async () => {
+                throw new UserFacingError("NOT_CONNECTED", "Sign in to Databricks first.");
+            }),
+            { greeting: "Hello" },
+        );
+
+        await expect(t.invoke({ name: "Ada" })).rejects.toThrow(/^Sign in to Databricks first\.$/);
+        expect(t.invocations[0]).toMatchObject({ success: false, errorCode: "NOT_CONNECTED" });
+        expect(t.log.entries.map((e) => [e.level, e.message])).toEqual([
+            ["error", "Tool test_greet_person failed"],
+        ]);
+    });
+
+    it("keeps an unexpected error's message from the model, which only learns where the details are", async () => {
+        const t = setup();
+        t.registry.register(
+            spec(async () => {
+                throw new Error("ENOENT /home/someone/.databrickscfg");
+            }),
+            { greeting: "Hello" },
+        );
+
+        const failure = t.invoke({ name: "Ada" });
+        await expect(failure).rejects.toThrow(/^The tool failed unexpectedly\./);
+        await expect(failure).rejects.not.toThrow(/someone/);
+        expect(t.invocations[0]).toMatchObject({ success: false, errorCode: "UNEXPECTED" });
+        expect(t.log.entries).toHaveLength(1);
+    });
+
+    it("passes a cancellation on as it is, and counts it as cancelled", async () => {
+        const t = setup();
+        const cancelled = new CancelledError();
+        const controller = new AbortController();
+        const action = spec(async () => {
+            controller.abort();
+            throw cancelled;
+        });
+        t.registry.register(action, { greeting: "Hello" });
+
+        await expect(t.invoke({ name: "Ada" }, controller.signal)).rejects.toBe(cancelled);
+        expect(action.calls).toEqual([{ input: { name: "Ada" }, aborted: false }]);
+        expect(t.invocations[0]).toMatchObject({ success: false, errorCode: "CANCELLED" });
+        expect(t.log.entries).toEqual([]);
+    });
+
+    it("doesn't start an action whose call was cancelled already", async () => {
+        const t = setup();
+        const action = spec();
+        t.registry.register(action, { greeting: "Hello" });
+        const controller = new AbortController();
+        controller.abort();
+
+        await expect(t.invoke({ name: "Ada" }, controller.signal)).rejects.toBeInstanceOf(
+            CancelledError,
+        );
+        expect(action.calls).toEqual([]);
+        expect(t.invocations[0]).toMatchObject({ success: false, errorCode: "CANCELLED" });
+    });
+
+    it("cuts a long result, and says how long it was", async () => {
+        const t = setup();
+        const long = "x".repeat(TOOL_RESULT_LIMIT * 2);
+        t.registry.register(
+            spec(async () => long),
+            { greeting: "Hello" },
+        );
+
+        const text = await t.invoke({ name: "Ada" });
+        expect(text).toHaveLength(
+            TOOL_RESULT_LIMIT + "\n[Cut: the full result has 16006 characters.]".length,
+        );
+        expect(text.endsWith("\n[Cut: the full result has 16006 characters.]")).toBe(true);
+    });
+
+    it("refuses a second action with the same ID or tool name, and unregisters on dispose", () => {
+        const t = setup();
+        const action = spec();
+        const registration = t.registry.register(action, { greeting: "Hello" });
+
+        expect(() => t.registry.register(spec(), { greeting: "Hi" })).toThrow(
+            "Action test.greet (test_greet_person) is already registered",
+        );
+        expect(() =>
+            t.registry.register({ ...spec(), id: "test.other" }, { greeting: "Hi" }),
+        ).toThrow("already registered");
+        expect(t.registry.registered()).toEqual([action]);
+
+        registration.dispose();
+        expect(t.registry.registered()).toEqual([]);
+        expect(t.tools.size).toBe(0);
+        t.registry.register(spec(), { greeting: "Hi" });
+        expect(t.tools.size).toBe(1);
+    });
+
+    it("leaves the other actions registered when an action is disposed twice", () => {
+        const t = setup();
+        const first = spec();
+        const other = {
+            ...spec(),
+            id: "test.other",
+            tool: { ...spec().tool, name: "test_other_person" },
+        };
+        const registration = t.registry.register(first, { greeting: "Hello" });
+        t.registry.register(other, { greeting: "Hi" });
+
+        registration.dispose();
+        registration.dispose();
+        expect(t.registry.registered()).toEqual([other]);
+        expect([...t.tools.keys()]).toEqual(["test_other_person"]);
+    });
+});

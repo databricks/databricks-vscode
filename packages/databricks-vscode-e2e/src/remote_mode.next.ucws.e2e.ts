@@ -127,7 +127,7 @@ describe("Remote mode", async function () {
         const labels = await Promise.all(
             (await section.getVisibleItems()).map((item) => item.getLabel()),
         );
-        for (const label of ["Cluster", "Select compute", "Serverless"]) {
+        for (const label of ["Cluster", "Select compute", "Compute", "Serverless"]) {
             assert(
                 !labels.includes(label),
                 `The Project view shows "${label}": ${labels.join(", ")}`,

@@ -57,6 +57,8 @@ export const host = {
     chatProviders: new Map<string, unknown>(),
     /** Every `lm.selectChatModels` selector, oldest first. */
     chatModelSelections: [] as { vendor?: string }[],
+    /** Language model tools, by name: what `lm.registerTool` got. */
+    tools: new Map<string, FakeLanguageModelTool>(),
     /** Tree views created with `createTreeView`, by view ID. */
     treeViews: new Map<string, FakeTreeView>(),
     /** Webview panels created with `createWebviewPanel`, oldest first. */
@@ -156,6 +158,7 @@ export const host = {
         this.extensions.clear();
         this.chatProviders.clear();
         this.chatModelSelections.length = 0;
+        this.tools.clear();
         this.searches.length = 0;
         this.found = [];
     },
@@ -1081,6 +1084,19 @@ export class LanguageModelTextPart {
     constructor(public value: string) {}
 }
 
+export class LanguageModelToolResult {
+    constructor(public content: unknown[]) {}
+}
+
+/** The `LanguageModelTool` members the extension implements. */
+export interface FakeLanguageModelTool {
+    prepareInvocation?(options: { input: unknown }, token: unknown): unknown;
+    invoke(
+        options: { input: unknown; toolInvocationToken: undefined },
+        token: CancellationTokenSource["token"],
+    ): Promise<LanguageModelToolResult>;
+}
+
 export class LanguageModelChatMessage {
     static User(content: string | unknown[], name?: string) {
         return new LanguageModelChatMessage(LanguageModelChatMessageRole.User, content, name);
@@ -1184,6 +1200,13 @@ export const lm = {
         }
         host.chatProviders.set(vendor, provider);
         return disposable(() => host.chatProviders.delete(vendor));
+    },
+    registerTool(name: string, tool: FakeLanguageModelTool) {
+        if (host.tools.has(name)) {
+            throw new Error(`Tool ${name} is already registered.`);
+        }
+        host.tools.set(name, tool);
+        return disposable(() => host.tools.delete(name));
     },
     async selectChatModels(selector?: { vendor?: string }) {
         host.chatModelSelections.push(selector ?? {});
