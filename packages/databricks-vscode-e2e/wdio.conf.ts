@@ -218,6 +218,8 @@ const folderOnly = Boolean(process.env.E2E_FOLDER_ONLY || process.env.MOCK_FOLDE
 const NO_DEPS_PATTERN = "./src/**/*.no-deps.*e2e.ts";
 // The proxy-TLS journey runs only in the mock config's two windows (wdio.mock.conf.ts).
 const TRUST_PATTERN = "./src/**/*.trust.e2e.ts";
+// The Genie Code specs drive the mock's fake `genie` (mock/genie), in windows of their own (wdio.mock.conf.ts).
+const GENIE_PATTERN = "./src/genie*.e2e.ts";
 const SMOKE_SPEC = "./src/activation_smoke.next.e2e.ts";
 const allSpecs = fs
     .globSync("src/**/*.e2e.ts", { cwd: packageDir })
@@ -343,7 +345,13 @@ export const config: WebdriverIO.Config = {
     capabilities: [
         {
             ...vscodeCapability(workspacePath),
-            "wdio:exclude": [...noFolderSpecs, NO_DEPS_PATTERN, TRUST_PATTERN, sshSpec],
+            "wdio:exclude": [
+                ...noFolderSpecs,
+                NO_DEPS_PATTERN,
+                TRUST_PATTERN,
+                GENIE_PATTERN,
+                sshSpec,
+            ],
         },
         // `--spec` runs a spec in every capability that doesn't exclude it;
         // E2E_FOLDER_ONLY (or the mock's MOCK_FOLDER_ONLY) drops this window
@@ -354,7 +362,7 @@ export const config: WebdriverIO.Config = {
                   {
                       ...vscodeCapability(undefined),
                       "wdio:specs": noFolderSpecs,
-                      "wdio:exclude": [NO_DEPS_PATTERN, sshSpec],
+                      "wdio:exclude": [NO_DEPS_PATTERN, GENIE_PATTERN, sshSpec],
                   },
               ]),
         {
