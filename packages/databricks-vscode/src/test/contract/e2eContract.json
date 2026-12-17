@@ -67,6 +67,7 @@
         { "title": "Run current file with Databricks Connect" },
         { "title": "Debug current file with Databricks Connect" },
         { "title": "Sign in to Databricks workspace" },
-        { "title": "Go to definition" }
+        { "title": "Go to definition" },
+        { "title": "Open link externally" }
     ]
 }
