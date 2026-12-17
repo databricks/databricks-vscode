@@ -23,6 +23,9 @@ import {
     type OperationHost,
     type OperationTarget,
 } from "./BundleOperations";
+import { RemoteStateWatch, type RemoteStateTarget } from "./RemoteStateWatch";
+import { DeployFilesWatch } from "./DeployFilesWatch";
+import { noFileEvents, type FileEvents } from "../../platform/fileEvents";
 
 /** What one CLI call ran against. Both results carry it, so readers can tell stale from current. */
 interface BundleTarget {
@@ -68,6 +71,10 @@ export interface BundleServiceDeps {
     readonly bundleLog: BundleLog;
     /** Coalesces the project and connection changes of one transition. */
     readonly debounceMs?: number;
+    /** Watches the active target's deploy files, which a deploy or destroy writes. Defaults to watching nothing. */
+    readonly files?: FileEvents;
+    /** How long a deploy's files must stay quiet before its check (`DEPLOY_SETTLE_MS`). */
+    readonly deployFilesSettleMs?: number;
 }
 
 interface Inputs extends BundleTarget {
@@ -85,7 +92,10 @@ interface Inputs extends BundleTarget {
  * the target's variable overrides, the connection or the interpreter changes;
  * `bundle summary` then runs only if validate's outcome changed. A burst of
  * saves therefore starts at most two processes, a newer validate aborts the
- * one in flight, and reading never starts one.
+ * one in flight, and reading never starts a CLI process or a workspace call.
+ * A remote state check (`RemoteStateWatch`) is not CLI-only either: it lists
+ * the target's state folder, a workspace call of its own, and refreshes the
+ * summary only when the folder changed.
  * While a deploy or destroy runs (`operations`), no summary starts; one
  * runs when it ends.
  *
@@ -107,12 +117,16 @@ export class BundleService implements Disposable {
     private manual?: Inputs;
     /** Validate's last outcome, as a comparable string. */
     private lastOutcome?: string;
+    /** A target was switched: the next summary to settle is followed by one check. */
+    private targetSwitched = false;
     /** Set by an explicit refresh: the next summary runs even if validate's outcome is unchanged. */
     private pendingRefresh?: { forcePull: boolean };
-    /** Whether the summary about to run pulls the remote state. */
+    /** Whether the next summary pulls the remote state. Cleared when a summary publishes, so a superseded one keeps it. */
     private forcePull = false;
     /** Operations running: summaries wait until none is. */
     private paused = 0;
+    private readonly remoteState: RemoteStateWatch;
+    private readonly deployFiles: DeployFilesWatch;
     private readonly disposables: Disposable[] = [];
     private started = false;
 
@@ -122,6 +136,42 @@ export class BundleService implements Disposable {
         });
         this.deployed = new Resource((signal) => this.summarize(signal));
         this.disposables.push(this.validated.onDidChange((s) => this.onValidated(s)));
+        this.remoteState = new RemoteStateWatch({
+            target: () => this.remoteStateTarget(),
+            busy: () => this.paused > 0 || this.deployed.value.status === "loading",
+            refresh: () => this.pullRemoteState(),
+            log: deps.log,
+        });
+        // A busy state ends with a summary, or with a validate that runs none: a report kept meanwhile is checked then.
+        this.disposables.push(
+            this.validated.onDidChange((s) => {
+                if (s.status !== "loading") {
+                    void this.remoteState.busyEnded();
+                }
+            }),
+            this.deployed.onDidChange((s) => {
+                if (s.status === "loading") {
+                    return;
+                }
+                // A published summary has consumed the forced pull, or failed it.
+                this.forcePull = false;
+                if (this.targetSwitched) {
+                    // A target's cache may be older than its remote state: check it once its summary settles.
+                    this.targetSwitched = false;
+                    void this.remoteState.checkNow();
+                }
+                void this.remoteState.busyEnded();
+            }),
+        );
+        this.deployFiles = new DeployFilesWatch({
+            files: deps.files ?? noFileEvents,
+            log: deps.log,
+            changed: () => {
+                this.remoteState.retry();
+                void this.remoteState.checkNow();
+            },
+            settleMs: deps.deployFilesSettleMs,
+        });
         this.operations = new BundleOperations({
             host: this.operationHost(),
             cli: deps.cli,
@@ -129,6 +179,15 @@ export class BundleService implements Disposable {
             log: deps.log,
             bundleLog: deps.bundleLog,
         });
+    }
+
+    /**
+     * Checks whether the deployed state changed outside the extension, and refreshes
+     * it if so (`RemoteStateWatch`). Runs when the window regains focus or the Project
+     * view shows. Resolves without error, whatever the check finds.
+     */
+    checkRemoteState(): Promise<void> {
+        return this.remoteState.check();
     }
 
     /** Starts following the project and the connection. Call from `start`. */
@@ -171,6 +230,8 @@ export class BundleService implements Disposable {
         if (this.inputs === undefined) {
             return;
         }
+        // The user asked: a refresh that failed before is tried again.
+        this.remoteState.retry();
         this.pendingRefresh = options;
         this.validated.invalidate("refresh");
         await this.validated.settled();
@@ -189,6 +250,7 @@ export class BundleService implements Disposable {
         const connection = this.deps.connection.value;
         const root = project.project?.root;
         const target = project.target;
+        this.deployFiles.follow(root, target);
         this.manual = this.manualInputs(root, target, connection);
         if (root === undefined || target === undefined || !this.usable(root, target)) {
             return this.clear();
@@ -220,10 +282,12 @@ export class BundleService implements Disposable {
             return;
         }
         if (previous?.root !== next.root || previous.target !== next.target) {
-            // Results for another target mustn't show while this one loads.
+            this.targetSwitched = previous !== undefined;
+            // Results for another target mustn't show while this one loads; a switch also lifts a failed refresh's hold.
             this.validated.reset();
             this.deployed.reset();
             this.lastOutcome = undefined;
+            this.remoteState.retry();
         }
         this.inputs = next;
         this.validated.invalidate(previous === undefined ? "session started" : "inputs changed");
@@ -291,7 +355,8 @@ export class BundleService implements Disposable {
             // The operation summarizes when it ends.
             return;
         }
-        this.forcePull = refresh?.forcePull ?? false;
+        // A forced pull this outcome supersedes stays owed.
+        this.forcePull ||= refresh?.forcePull ?? false;
         this.deployed.invalidate(refresh !== undefined ? "refresh" : "validate output changed");
     }
 
@@ -331,7 +396,6 @@ export class BundleService implements Disposable {
                     if (this.paused > 0 || this.inputs === undefined) {
                         return;
                     }
-                    this.forcePull = false;
                     this.deployed.invalidate("operation finished");
                     const deployed = await this.deployed.settled();
                     if (deployed.status === "error") {
@@ -358,7 +422,6 @@ export class BundleService implements Disposable {
     private async summarize(signal: AbortSignal): Promise<DeployedBundle> {
         const inputs = this.current();
         const forcePull = this.forcePull;
-        this.forcePull = false;
         const { bundleLog } = this.deps;
         bundleLog.info(`Refreshing bundle configuration for target ${inputs.target}...`);
         const summary = await this.run(
@@ -370,6 +433,53 @@ export class BundleService implements Disposable {
         );
         bundleLog.info("Bundle configuration refreshed.");
         return { root: inputs.root, target: inputs.target, host: inputs.host, summary };
+    }
+
+    /**
+     * The check's refresh: the deployed state reloads with `--force-pull`, without validating again.
+     * Throws unless the reload loads, so the check never records a stamp the view doesn't show.
+     * The Refresh button (`refreshRemoteState`) also validates.
+     */
+    private async pullRemoteState(): Promise<void> {
+        if (this.inputs === undefined) {
+            throw new CancelledError();
+        }
+        this.forcePull = true;
+        this.deployed.invalidate("the deployed state changed outside the extension");
+        const deployed = await this.deployed.settled();
+        if (deployed.status !== "ready") {
+            // A failure, or a reset while the reload ran: the target changed.
+            throw deployed.status === "error" ? deployed.error : new CancelledError();
+        }
+    }
+
+    /**
+     * The state folder of the connected target, once its configuration is
+     * validated. Undefined while signed out or reconnecting, and while validate reloads.
+     */
+    private remoteStateTarget(): RemoteStateTarget | undefined {
+        const inputs = this.inputs;
+        const validated = this.validated.value;
+        if (
+            inputs === undefined ||
+            this.deps.connection.value.status !== "connected" ||
+            validated.status !== "ready"
+        ) {
+            return undefined;
+        }
+        const statePath = validated.value.config.workspace?.state_path;
+        if (
+            statePath === undefined ||
+            validated.value.root !== inputs.root ||
+            validated.value.target !== inputs.target
+        ) {
+            return undefined;
+        }
+        return {
+            key: `${inputs.root}\n${inputs.host}\n${inputs.target}\n${statePath}`,
+            statePath,
+            connection: inputs.connection,
+        };
     }
 
     private current(): Inputs {
@@ -413,6 +523,8 @@ export class BundleService implements Disposable {
     dispose(): void {
         this.operations.dispose();
         disposeAll(this.disposables);
+        this.remoteState.dispose();
+        this.deployFiles.dispose();
         this.validated.dispose();
         this.deployed.dispose();
     }

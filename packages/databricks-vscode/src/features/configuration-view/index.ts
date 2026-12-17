@@ -53,6 +53,25 @@ export const configurationView: Feature = {
 
     register(ctx) {
         const groups = new OpenGroups(ctx.kernel.state);
+        // The Project view's Resources group shows the deployed state, which a deploy made outside
+        // the extension changes. Its check runs when the window regains focus or the view shows; a
+        // deploy on this machine is also seen through its files (`DeployFilesWatch`). The triggers
+        // stay in this feature: the Project view's tree view is created here, and VS Code gives no
+        // handle to an existing view, so bundle-explorer can't observe its visibility without naming
+        // this feature's view.
+        const checkRemoteState = () => void ctx.kernel.bundle.checkRemoteState();
+        // Regaining focus is the reason to check. `active` also changes with the user's activity, so a
+        // change of it alone, while the window stays focused, checks nothing.
+        let focused = window.state.focused;
+        ctx.subscriptions.push(
+            window.onDidChangeWindowState((e) => {
+                const regained = e.focused && !focused;
+                focused = e.focused;
+                if (regained) {
+                    checkRemoteState();
+                }
+            }),
+        );
         for (const { name, id, hasRows } of VIEWS) {
             const provider = new ConfigurationTreeDataProvider(ctx.sections, ctx.log, name, groups);
             // A tree view, not just a provider: rows with checkboxes need its events.
@@ -85,6 +104,9 @@ export const configurationView: Feature = {
                 view.onDidChangeVisibility((e) => {
                     if (e.visible) {
                         syncMessage();
+                        if (name === "configuration") {
+                            checkRemoteState();
+                        }
                     }
                 }),
                 provider,

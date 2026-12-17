@@ -5,7 +5,12 @@
 ### New
 
 - **Start SSH tunnel** on serverless now lets you choose a base environment, such as a Databricks-provided ML environment for CPU or an AI environment for a GPU accelerator. "Default" keeps the environment as before. The step shows only when the workspace lists base environments for the chosen compute.
-- **AI agents can read the extension's state.** In GitHub Copilot's agent mode, the "Get Databricks project state" tool (`#databricksProjectState`) tells the agent which workspace, user and profile this window is signed in with, the bundle project and its target, and the compute code runs on, as the Connection and Project views show them. It also names the Workspace file system and Unity Catalog views when you can open them, so the agent can point you to them. It doesn't contact the workspace, and it never passes on tokens or other credentials.
+- **AI agents can read the extension's state.** In GitHub Copilot's agent mode, the "Get Databricks project state" tool (`#databricksProjectState`) tells the agent which workspace, user and profile this window is signed in with, the bundle project and its target, and the compute code runs on, as the Connection and Project views show them. It also names the Workspace file system and Unity Catalog views when you can open them, so the agent can point you to them. It doesn't contact the workspace, and it never passes on tokens or other credentials. The "Select Databricks bundle target" tool (`#databricksSelectTarget`) lets the agent select another target in the same workspace, as the Project view's picker does; deploying, running and syncing from the extension then use that target. You can turn either tool off in Copilot's tools picker.
+
+### Fixed
+
+- On a unified host, a bundle target that names its workspace with `workspace.profile`, and has no `?o=` in its `workspace.host`, could connect to another workspace on that host: a profile saved for the target for that other workspace took precedence. It now connects to the workspace its `workspace.profile` names.
+- The Project view's Resources update by themselves after a `bundle deploy` or `bundle destroy` run outside the extension. On this machine (a terminal, an AI agent or another tool) they update a few seconds after the run ends; after a deploy elsewhere, such as in CI or by a colleague on a shared target, they update when the window regains focus, and, while that deploy's lock stands, within five minutes of its end. A destroy elsewhere still shows the resources, as the CLI keeps its local copy when the remote state is gone.
 
 # Release: v3.3.0
 

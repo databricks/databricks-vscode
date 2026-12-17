@@ -109,6 +109,7 @@ export function activate(context: vscode.ExtensionContext): PublicApi | undefine
     );
     const actions = new ActionRegistry<ActionContext>(
         vscodeLanguageModelTools,
+        registry,
         (invocation) => telemetry.record(TOOL_INVOCATION, invocation),
         log.child("tools"),
     );

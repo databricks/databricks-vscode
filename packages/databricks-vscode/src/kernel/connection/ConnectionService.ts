@@ -84,6 +84,16 @@ export interface SignInHint {
     readonly profile?: string;
 }
 
+/**
+ * A workspace the window was on, or was pointed at: its host, and the workspace
+ * ID and profile its connection had, when it had them.
+ */
+export interface WorkspaceRecord {
+    readonly host: string;
+    readonly workspaceId?: string;
+    readonly profile?: string;
+}
+
 export type ConnectionState =
     | {
           readonly status: "signedOut";
@@ -222,7 +232,34 @@ export class ConnectionService implements Disposable {
         readonly replaced: SavedChoice | undefined;
     };
 
-    constructor(private readonly deps: ConnectionServiceDeps) {}
+    /** The workspace the window was last on or pointed at, kept through a sign-out (`lastWorkspace`). */
+    private lastWorkspaceRecord?: WorkspaceRecord;
+
+    constructor(private readonly deps: ConnectionServiceDeps) {
+        this.disposables.push(this.current.onDidChange((s) => this.remember(s)));
+    }
+
+    /**
+     * The workspace the window was last on or pointed at: its connection, or the
+     * host a sign-out, a missing profile or a failed connection still names. A state
+     * that names no host (no target, or a target that names none) keeps it. It is in
+     * memory only: a reload clears it, and a window with nothing remembered has
+     * nothing to compare a target with.
+     */
+    get lastWorkspace(): WorkspaceRecord | undefined {
+        return this.lastWorkspaceRecord;
+    }
+
+    private remember(s: ConnectionState): void {
+        if (s.status === "connected") {
+            const { host, workspaceId, profile } = s.connection;
+            this.lastWorkspaceRecord = { host, workspaceId, profile };
+        } else if (s.status === "signedOut" && s.hint?.host !== undefined) {
+            this.lastWorkspaceRecord = { host: s.hint.host };
+        } else if (s.status === "error" && s.host !== undefined) {
+            this.lastWorkspaceRecord = { host: s.host };
+        }
+    }
 
     get profiles(): Profiles {
         return this.deps.profiles;

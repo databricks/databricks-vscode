@@ -161,7 +161,13 @@ export class CommandRegistry {
         }
     }
 
-    private resolveScope(scope: ScopeName): unknown {
+    /**
+     * A scope's current value. Throws the scope's own error, as
+     * "Sign in to Databricks first." with its remedy, when there is none.
+     * `ActionRegistry` resolves an action's scope here too, so a tool and a
+     * command need the same scope in the same way.
+     */
+    resolveScope(scope: Exclude<ScopeName, "window">): unknown {
         const provider = this.scopes.get(scope);
         if (provider === undefined) {
             throw new Error(`Scope "${scope}" is not available`);

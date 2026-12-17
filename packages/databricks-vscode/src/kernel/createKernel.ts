@@ -229,6 +229,7 @@ export function createKernel(platform: KernelPlatform): Kernel & Disposable & { 
         project: project.snapshot,
         connection: connection.state,
         access: targetGuard.state,
+        files,
         interpreterChanged: interpreterChanged.event,
         cli,
         env: (c, inputs) =>
