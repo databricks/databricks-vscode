@@ -605,12 +605,15 @@ describe("manifest contract", () => {
         expect(copyActionMatches("databricks.configuration.target")).toBe(false);
     });
 
-    it("registers a tree data provider for every contributed view", () => {
+    it("registers a tree data or webview view provider for every contributed view", () => {
         expect(
             views
                 .map((v) => v.id)
                 .filter(
-                    (id) => !vscode.treeDataProviders.has(id) && !(id in VIEWS_AWAITING_A_PROVIDER),
+                    (id) =>
+                        !vscode.treeDataProviders.has(id) &&
+                        !vscode.webviewViewProviders.has(id) &&
+                        !(id in VIEWS_AWAITING_A_PROVIDER),
                 ),
         ).toEqual([]);
     });
