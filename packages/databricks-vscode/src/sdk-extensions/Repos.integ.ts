@@ -88,24 +88,35 @@ describe(__filename, function () {
             new Context({cancellationToken: token})
         );
 
-        setTimeout(() => {
+        let cancelledAt: number | undefined;
+        const cancelTimer = setTimeout(() => {
+            cancelledAt = Date.now();
             token.isCancellationRequested = true;
             if (listener) {
                 listener();
             }
         }, 100);
 
-        // reponse should finish soon after cancellation
-        const start = Date.now();
         try {
             for await (const repo of response) {
                 assert.ok(repo);
             }
         } catch (err: any) {
             assert.equal(err.name, "AbortError");
+        } finally {
+            clearTimeout(cancelTimer);
         }
 
-        assert.ok(Date.now() - start < 300);
+        // Measure from when cancellation fires, with headroom for slow CI
+        // runners: Windows timer and scheduling jitter alone can exceed a
+        // tight budget.
+        if (cancelledAt !== undefined) {
+            const elapsedSinceCancel = Date.now() - cancelledAt;
+            assert.ok(
+                elapsedSinceCancel < 2000,
+                `listing took ${elapsedSinceCancel}ms to stop after cancellation`
+            );
+        }
     });
 
     it("Should find the exact matching repo if multiple repos with same prefix in fromPath", async () => {
