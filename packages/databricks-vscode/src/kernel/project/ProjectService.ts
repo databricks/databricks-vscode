@@ -312,6 +312,24 @@ export class ProjectService implements Disposable {
     }
 
     /**
+     * A target's `vscode.overrides.json`, read now as detection reads the
+     * active target's: `{}` when it can't be read. For a target that isn't
+     * selected yet, which the select-target guard checks before selecting it.
+     */
+    async overridesOf(target: string): Promise<Overrides> {
+        const root = this.active.value?.root;
+        if (root === undefined) {
+            return {};
+        }
+        try {
+            return await this.targetFilesAt(root).readOverrides(target);
+        } catch (e) {
+            this.deps.log.warn(`Can't read the overrides of target ${target}`, e);
+            return {};
+        }
+    }
+
+    /**
      * Writes one key of the active target's overrides. The change is visible
      * in `overrides` when this resolves; it doesn't wait for the watcher.
      */

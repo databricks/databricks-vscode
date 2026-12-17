@@ -5,9 +5,14 @@ import { CancelledError } from "../../platform/errors";
 /**
  * The target picker (SHELL-06): every target of the bundle, the current one
  * first, with its mode and host. Ported from the old
- * `ConnectionCommands.selectTarget`. The choice is saved per project.
+ * `ConnectionCommands.selectTarget`. It is the command binding of
+ * `SELECT_BUNDLE_TARGET` (`actions.ts`), which selects the target and saves
+ * the choice per project.
  */
-export async function selectTarget(project: Project, service: ProjectService): Promise<void> {
+export async function pickTarget(
+    project: Project,
+    service: Pick<ProjectService, "target">,
+): Promise<{ target: string }> {
     const current = service.target.value;
     const items: QuickPickItem[] = project.config.targets
         // As 2.x labelled them: the mode as written, "dev" without one.
@@ -17,5 +22,5 @@ export async function selectTarget(project: Project, service: ProjectService): P
     if (picked === undefined) {
         throw new CancelledError();
     }
-    await service.selectTarget(picked.label);
+    return { target: picked.label };
 }

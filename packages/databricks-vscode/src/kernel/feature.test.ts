@@ -227,6 +227,62 @@ describe("registerFeatures, and a feature's actions", () => {
         ]);
     });
 
+    it("registers an action's command, which collects the input and runs the action, and refuses it in a session window as its tool", async () => {
+        const collected: unknown[][] = [];
+        const ran: string[] = [];
+        const bound: Feature = {
+            id: "bound",
+            session: {
+                "bound.on": "same",
+                "bound.off": { unavailable: "Not in a session.", instead: "Use a local window." },
+            },
+            register(ctx) {
+                // Window scope: the command gets only the executeCommand arguments.
+                const on = action("bound.on", "bound_on");
+                const recorded: typeof on = {
+                    ...on,
+                    run: async (input, context) => {
+                        const result = await on.run(input, context);
+                        ran.push(result);
+                        return result;
+                    },
+                };
+                ctx.actions.register(recorded, {
+                    command: {
+                        collect: async (_scope, ...args) => {
+                            collected.push(args);
+                            return {};
+                        },
+                    },
+                });
+                ctx.actions.register(action("bound.off", "bound_off"), {
+                    command: { collect: async () => ({}) },
+                });
+            },
+        };
+        const local = fakeFeatureHost(fakeKernel());
+        const [registered] = registerFeatures([bound], local.host);
+
+        expect(registered!.commandIds).toEqual(["bound.on", "bound.off"]);
+        // The command runs the action, and returns nothing: the result is the tool's.
+        expect(await vscode.commands.get("bound.on")!("a", 1)).toBeUndefined();
+        expect(ran).toEqual(["profiles"]);
+        expect(collected).toEqual([["a", 1]]);
+        expect(local.executions.map((e) => [e.command, e.success])).toEqual([["bound.on", true]]);
+        expect(local.invocations).toEqual([]);
+
+        vscode.reset();
+        registerFeatures([bound], fakeFeatureHost(fakeKernel({ host: SERVERLESS_SESSION })).host);
+        expect(await vscode.commands.get("bound.off")!()).toBeUndefined();
+        expect(vscode.errors).toEqual([
+            { message: "Not in a session. Use a local window.", actions: [] },
+        ]);
+        await expect(invokeTool("bound_off")).rejects.toThrow(
+            /^Not in a session\. Use a local window\.$/,
+        );
+        await expect(invokeTool("bound_on")).resolves.toBe("session");
+    });
+
     it("unregisters the tools of a feature that fails to register", () => {
         const fake = fakeFeatureHost(fakeKernel());
         const [registered] = registerFeatures(
