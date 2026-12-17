@@ -18,7 +18,8 @@ export const host = {
     nextErrorChoice: undefined as string | undefined | Promise<string | undefined>,
     opened: [] as string[],
     windowFocused: true,
-    windowState: new Emitter<{ focused: boolean }>(),
+    /** `active` is optional: a test that only moves focus needn't name it. */
+    windowState: new Emitter<{ focused: boolean; active?: boolean }>(),
     /** Every quick pick and input box created, newest last. */
     quickInputs: [] as FakeQuickInput[],
     statusBarItems: [] as FakeStatusBarItem[],
@@ -858,7 +859,7 @@ export const window = {
     onDidChangeActiveTextEditor: host.activeEditorChanged.event,
     onDidChangeActiveNotebookEditor: host.activeNotebookChanged.event,
     get state() {
-        return { focused: host.windowFocused };
+        return { focused: host.windowFocused, active: true };
     },
     onDidChangeWindowState: host.windowState.event,
     registerTreeDataProvider(id: string, provider: unknown) {

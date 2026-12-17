@@ -46,6 +46,8 @@ const bundleConfig = z.looseObject({
             profile: z.string().optional(),
             root_path: z.string().optional(),
             file_path: z.string().optional(),
+            /** The deploy state folder: `<root_path>/state`, where a deploy writes its state. */
+            state_path: z.string().optional(),
         })
         .optional(),
     variables: z.record(z.string(), variable).optional(),
@@ -87,7 +89,8 @@ export function validateArgs(target: string): string[] {
 
 /**
  * `--force-pull` downloads the remote state even when a local copy exists.
- * Only an explicit refresh asks for it.
+ * A refresh asks for it, the Refresh command and the check that finds the
+ * remote state changed; an automatic summary doesn't.
  */
 export function summaryArgs(target: string, options: { forcePull?: boolean } = {}): string[] {
     return [

@@ -9,6 +9,7 @@
 ### Fixed
 
 - On a unified host, a bundle target that names its workspace with `workspace.profile`, and has no `?o=` in its `workspace.host`, could connect to another workspace on that host: a profile saved for the target for that other workspace took precedence. It now connects to the workspace its `workspace.profile` names.
+- The Project view's Resources update by themselves after a `bundle deploy` or `bundle destroy` run outside the extension. On this machine (a terminal, an AI agent or another tool) they update a few seconds after the run ends; after a deploy elsewhere, such as in CI or by a colleague on a shared target, they update when the window regains focus, and, while that deploy's lock stands, within five minutes of its end. A destroy elsewhere still shows the resources, as the CLI keeps its local copy when the remote state is gone.
 
 # Release: v3.3.0
 
