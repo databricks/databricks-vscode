@@ -21,11 +21,14 @@
             // A copy of vscode-python's apiTypes.ts; its exports stay as upstream has them.
             "ignore": ["src/features/python/msPythonApi.ts"],
             // UnityCatalogDetailPanel reads them from node_modules into the
-            // webview; @types/vscode types the `vscode` module the host provides;
-            // dependency-cruiser loads @swc/core for `parser: "swc"`.
+            // webview, and the Genie Code panel reads @vscode/codicons' stylesheet
+            // and font the same way (features/genie/page.ts); @types/vscode types the
+            // `vscode` module the host provides; dependency-cruiser loads @swc/core
+            // for `parser: "swc"`.
             "ignoreDependencies": [
                 "markdown-it",
                 "@highlightjs/cdn-assets",
+                "@vscode/codicons",
                 "@types/vscode",
                 "@swc/core",
             ],
