@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { EventEmitter } from "node:events";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
     getEscapedCommandAndArgs,
     LineBuffer,
@@ -334,6 +334,74 @@ describe("process.start", () => {
         expect(result.exitCode).toBe(0);
     });
 
+    it("keeps a long-lived process's stdout only as far as its last 64 KiB, and no stderr: its lines went to the callbacks", async () => {
+        const lines: string[] = [];
+        const handle = start("/fake/server", ["app-server"], {
+            spawnFn: fakeSpawn({ stdout: "one\ntwo\n", stderr: "warn\n" }),
+            onStdoutLine: (l) => lines.push(l),
+        });
+        const result = await handle.exited;
+        expect(lines).toEqual(["one", "two"]);
+        expect(result.stdout).toBe("one\ntwo\n");
+        expect(result.stderr).toBe("");
+    });
+
+    it("keeps the last 64 KiB of a long-lived process's stdout when it writes more, and all of a run's", async () => {
+        const output = "0123456789abcdefghijklmnopqrstuvwxyz".repeat(6_000);
+        const chunks = Array.from({ length: Math.ceil(output.length / 4_096) }, (_, i) =>
+            Buffer.from(output.slice(i * 4_096, (i + 1) * 4_096)),
+        );
+        const started = await start("/fake/server", [], {
+            spawnFn: fakeSpawn({ stdout: chunks, stderr: "warn\n" }),
+        }).exited;
+        expect(started.stdout).toBe(output.slice(-64 * 1024));
+        expect(started.stderr).toBe("");
+        const ran = await run("/fake/cli", [], { spawnFn: fakeSpawn({ stdout: chunks }) });
+        expect(ran.stdout).toBe(output);
+    });
+
+    it("settles exited when a listener throws on the last line, and the error reaches the close event", async () => {
+        const boom = new Error("listener failed");
+        const child: any = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.stdin = Object.assign(new EventEmitter(), { end: () => {} });
+        const handle = start("/fake/cli", [], {
+            spawnFn: (() => child) as unknown as SpawnFn,
+            onStdoutLine: () => {
+                throw boom;
+            },
+        });
+        child.stdout.emit("data", Buffer.from("a last line with no line ending"));
+        const settled = vi.fn();
+        handle.exited.then(settled, settled);
+        expect(() => child.emit("close", 0)).toThrow(boom);
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(settled).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets a listener's error out of a stdout chunk, and delivers the lines after it", () => {
+        const boom = new Error("listener failed");
+        const lines: string[] = [];
+        const child: any = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.stdin = Object.assign(new EventEmitter(), { end: () => {} });
+        start("/fake/cli", [], {
+            spawnFn: (() => child) as unknown as SpawnFn,
+            onStdoutLine: (line) => {
+                lines.push(line);
+                if (line === "a") {
+                    throw boom;
+                }
+            },
+        });
+        expect(() => child.stdout.emit("data", Buffer.from("a\nb\n"))).toThrow(boom);
+        child.stdout.emit("data", Buffer.from("c\n"));
+        child.emit("close", 0);
+        expect(lines).toEqual(["a", "b", "c"]);
+    });
+
     it("kills the process tree on kill()", async () => {
         let terminated = false;
         const handle = start("/fake/cli", [], {
@@ -351,6 +419,40 @@ describe("process.start", () => {
     });
 });
 
+describe("process.start stdin", () => {
+    it("writes to stdin, which stays open until the process ends", async () => {
+        const written: string[] = [];
+        let ended = false;
+        const child: any = new EventEmitter();
+        child.stdout = new EventEmitter();
+        child.stderr = new EventEmitter();
+        child.stdin = Object.assign(new EventEmitter(), {
+            writable: true,
+            destroyed: false,
+            write: (text: string) => {
+                written.push(text);
+                return true;
+            },
+            end: () => {
+                ended = true;
+            },
+        });
+        child.kill = () => setImmediate(() => child.emit("close", null));
+        const handle = start("/fake/server", ["app-server"], {
+            spawnFn: (() => child) as unknown as SpawnFn,
+            terminateFn: (c) => (c as any).kill(),
+        });
+        handle.write('{"id":1}\n');
+        handle.write('{"id":2}\n');
+        expect(written).toEqual(['{"id":1}\n', '{"id":2}\n']);
+        expect(ended).toBe(false);
+        handle.kill();
+        await handle.exited;
+        handle.write("dropped\n");
+        expect(written).toHaveLength(2);
+    });
+});
+
 describe("LineBuffer", () => {
     it("keeps a partial line until it completes", () => {
         const lines: string[] = [];
@@ -361,7 +463,119 @@ describe("LineBuffer", () => {
         buffer.end();
         expect(lines).toEqual(["abc", "d"]);
     });
+
+    it("doesn't deliver a line again after its listener threw", () => {
+        const lines: string[] = [];
+        const buffer = new LineBuffer((l) => {
+            lines.push(l);
+            if (l === "a") {
+                throw new Error("listener failed");
+            }
+        });
+        expect(() => buffer.write("a\nb\n")).toThrow("listener failed");
+        buffer.write("c\n");
+        expect(lines).toEqual(["a", "b", "c"]);
+    });
+
+    it("delivers the rest of a chunk when one of its lines' listeners throws", () => {
+        const lines: string[] = [];
+        const buffer = new LineBuffer((l) => {
+            lines.push(l);
+            if (l === "a") {
+                throw new Error("listener failed");
+            }
+        });
+        expect(() => buffer.write("a\nb\nc\n")).toThrow("listener failed");
+        expect(lines).toEqual(["a", "b", "c"]);
+    });
+
+    it("delivers a line split across many chunks, one character at a time, as one line", () => {
+        const lines: string[] = [];
+        const buffer = new LineBuffer((l) => lines.push(l));
+        for (const ch of "first\r\nsecond\n") {
+            buffer.write(ch);
+        }
+        buffer.end();
+        expect(lines).toEqual(["first", "second"]);
+    });
+
+    it("delivers a line far longer than a chunk, whole and once", () => {
+        const lines: string[] = [];
+        const buffer = new LineBuffer((l) => lines.push(l));
+        const long = `${"x".repeat(1_000_000)}y`;
+        for (let i = 0; i < long.length; i += 4_096) {
+            buffer.write(long.slice(i, i + 4_096));
+        }
+        buffer.write("\nafter\n");
+        expect(lines).toEqual([long, "after"]);
+    });
+
+    it("delivers the same lines as the splitter it replaced, for any chunking of a random corpus", () => {
+        // Park-Miller: a seeded generator, so a failure is the same on every run.
+        let seed = 7;
+        const random = () => {
+            seed = (seed * 16_807) % 2_147_483_647;
+            return seed / 2_147_483_647;
+        };
+        const alphabet = ["a", "b", "\r", "\n", "\n", " ", "é", ":"];
+        for (let corpus = 0; corpus < 300; corpus++) {
+            const length = Math.floor(random() * 300);
+            const text = Array.from(
+                { length },
+                () => alphabet[Math.floor(random() * alphabet.length)],
+            ).join("");
+            const chunks: string[] = [];
+            for (let at = 0; at < text.length;) {
+                const size = 1 + Math.floor(random() * 40);
+                chunks.push(text.slice(at, at + size));
+                at += size;
+            }
+            const lines: string[] = [];
+            const buffer = new LineBuffer((l) => lines.push(l));
+            for (const chunk of chunks) {
+                buffer.write(chunk);
+            }
+            buffer.end();
+            expect(lines).toEqual(splitBySearchingPending(chunks));
+        }
+    });
+
+    it("end() rethrows a listener's error, and leaves no line to deliver again", () => {
+        const lines: string[] = [];
+        const buffer = new LineBuffer((l) => {
+            lines.push(l);
+            if (l === "last") {
+                throw new Error("listener failed");
+            }
+        });
+        buffer.write("last");
+        expect(() => buffer.end()).toThrow("listener failed");
+        buffer.end();
+        expect(lines).toEqual(["last"]);
+    });
 });
+
+/**
+ * The splitter LineBuffer replaced: it searched all the pending text on every chunk. Its lines are the reference
+ * for the random corpus above.
+ */
+function splitBySearchingPending(chunks: readonly string[]): string[] {
+    const lines: string[] = [];
+    let pending = "";
+    for (const chunk of chunks) {
+        pending += chunk;
+        let newline = pending.indexOf("\n");
+        while (newline !== -1) {
+            lines.push(pending.slice(0, newline).replace(/\r$/, ""));
+            pending = pending.slice(newline + 1);
+            newline = pending.indexOf("\n");
+        }
+    }
+    if (pending !== "") {
+        lines.push(pending.replace(/\r$/, ""));
+    }
+    return lines;
+}
 
 describe("getEscapedCommandAndArgs", () => {
     it("passes the command through unchanged on POSIX", () => {
