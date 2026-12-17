@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Genie Code</title>
+        <!--CSP-->
+        <!--STYLES-->
+    </head>
+    <body>
+        <div id="app">
+            <header id="header" hidden>
+                <div class="row">
+                    <span class="spacer"></span>
+                    <span id="toolbar" class="toolbar" hidden>
+                        <button
+                            type="button"
+                            id="new"
+                            class="icon"
+                            title="New conversation"
+                            aria-label="New conversation"
+                        >
+                            <span class="codicon codicon-add"></span>
+                        </button>
+                        <button
+                            type="button"
+                            id="history"
+                            class="icon"
+                            title="Conversations"
+                            aria-label="Conversations"
+                        >
+                            <span class="codicon codicon-history"></span>
+                        </button>
+                    </span>
+                </div>
+                <div id="mismatch" class="banner" hidden>
+                    <div>
+                        <span id="mismatch-text"></span>
+                        <span id="mismatch-terminal" class="note"></span>
+                        <p id="mismatch-refusal" class="error message" hidden></p>
+                        <div id="mismatch-actions" class="actions" hidden></div>
+                    </div>
+                    <button type="button" id="use-profiles" class="secondary"></button>
+                </div>
+                <p id="newer-genie" class="note" hidden></p>
+            </header>
+            <main id="setup" hidden></main>
+            <section
+                id="timeline"
+                role="log"
+                aria-live="polite"
+                aria-label="Conversation"
+                hidden
+            ></section>
+            <p id="announce" class="sr-only" role="status"></p>
+            <form id="composer" hidden>
+                <p id="status" class="progress" hidden>
+                    <span
+                        class="codicon codicon-loading codicon-modifier-spin"
+                        aria-hidden="true"
+                    ></span>
+                    <span id="status-text"></span>
+                </p>
+                <div class="input-box">
+                    <div id="context-row" class="attachments" hidden>
+                        <span class="attachment">
+                            <span class="codicon codicon-file" aria-hidden="true"></span>
+                            <span id="context-text"></span>
+                            <button
+                                type="button"
+                                id="context-remove"
+                                class="icon"
+                                aria-label="Leave the editor context out of the next message"
+                            >
+                                <span class="codicon codicon-close"></span>
+                            </button>
+                        </span>
+                    </div>
+                    <textarea
+                        id="input"
+                        rows="1"
+                        aria-label="Message to Genie Code"
+                        placeholder="Ask Genie Code to work in this project"
+                    ></textarea>
+                    <div class="input-toolbar">
+                        <button
+                            type="button"
+                            id="mode-button"
+                            class="ghost mode-button"
+                            aria-haspopup="listbox"
+                            aria-expanded="false"
+                            aria-label="Permissions"
+                        >
+                            <span class="codicon codicon-shield" aria-hidden="true"></span>
+                            <span id="mode-label"></span>
+                            <span class="codicon codicon-chevron-down" aria-hidden="true"></span>
+                        </button>
+                        <span class="spacer"></span>
+                        <button
+                            type="submit"
+                            id="send"
+                            class="ghost send"
+                            title="Send"
+                            aria-label="Send"
+                            disabled
+                        >
+                            <span class="codicon codicon-arrow-up" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                </div>
+                <p id="count" class="note" hidden></p>
+                <div id="status-row" class="status-row" hidden>
+                    <span id="profile-item" class="quiet" hidden>
+                        <span class="codicon codicon-account" aria-hidden="true"></span>
+                        <span id="profile"></span>
+                    </span>
+                    <span id="model-item" class="quiet" hidden>
+                        <span id="model"></span>
+                    </span>
+                </div>
+            </form>
+        </div>
+        <div id="menu" class="menu" role="listbox" hidden></div>
+        <!--SCRIPTS-->
+    </body>
+</html>

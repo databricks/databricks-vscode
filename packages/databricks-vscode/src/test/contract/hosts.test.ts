@@ -263,7 +263,10 @@ const declared = new Map<string, SessionSupport>(
 const isUnavailable = (support: SessionSupport | undefined): boolean =>
     typeof support === "object" && "unavailable" in support;
 
-const sessionCapabilities = capabilitiesOf(SERVERLESS_SESSION, { isCursor: false });
+const sessionCapabilities = capabilitiesOf(SERVERLESS_SESSION, {
+    isCursor: false,
+    secondarySideBar: true,
+});
 
 /** The keys whose value a session window fixes: the host's, and Unity Gateway's, which follows its capability. */
 const SESSION_KEYS = new Map<string, unknown>([

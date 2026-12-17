@@ -47,7 +47,8 @@ async function setup(options: { msPython?: FakeMsPython } = {}) {
         ...kernel,
         capabilities: {
             ...kernel.capabilities,
-            python: capabilitiesOf(SERVERLESS_SESSION, { isCursor: false }).python,
+            python: capabilitiesOf(SERVERLESS_SESSION, { isCursor: false, secondarySideBar: true })
+                .python,
         },
     };
     const fake = fakeFeatureHost(kernel);

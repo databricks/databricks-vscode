@@ -29,6 +29,7 @@ export const SECTION_ORDER = {
 export const MODELS_SECTION_ORDER = {
     unityGateway: 10,
     aiTools: 20,
+    genie: 30,
 } as const;
 
 /** The order of the sections in the Connection view (id `signInView`). */

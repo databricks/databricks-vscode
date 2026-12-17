@@ -1,0 +1,824 @@
+/*
+ * Genie Code panel, styled as VS Code's own chat view (Copilot's, in VS Code 1.151). The look comes from the
+ * theme's colour variables, each with a fallback for a theme that lacks it. A webview gets no workbench size tokens,
+ * so the radii, type sizes and spacing VS Code's chat uses are set here, with the values of its tokens.
+ */
+:root {
+    --genie-radius-xs: 2px; /* cornerRadius.xSmall */
+    --genie-radius-s: 4px; /* cornerRadius.small */
+    --genie-radius-m: 6px; /* cornerRadius.medium */
+    --genie-radius-l: 8px; /* cornerRadius.large */
+    --genie-font-size: 13px; /* fontSize.body1 */
+    --genie-font-size-small: 11px; /* fontSize.label2 */
+    --genie-stroke: 1px; /* strokeThickness */
+}
+
+html,
+body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    color: var(--vscode-foreground);
+    background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+    font-family: var(--vscode-font-family);
+    font-size: var(--genie-font-size);
+    line-height: 1.5;
+}
+
+#app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    box-sizing: border-box;
+    padding: 8px 10px 10px;
+    gap: 8px;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+header {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.spacer {
+    flex: 1;
+}
+
+/* Long words, such as a path or a URL, wrap rather than run past the side bar's edge. */
+.note,
+.status,
+.error,
+#setup p {
+    overflow-wrap: anywhere;
+}
+
+.note {
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--genie-font-size-small);
+}
+
+/* Visually hidden, for the live region a screen reader reads. */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.toolbar {
+    display: inline-flex;
+    gap: 2px;
+}
+
+.banner {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+    border: var(--genie-stroke) solid
+        var(--vscode-inputValidation-warningBorder, var(--vscode-focusBorder));
+    background: var(--vscode-inputValidation-warningBackground, transparent);
+    border-radius: var(--genie-radius-m);
+}
+
+textarea {
+    font-family: inherit;
+    font-size: inherit;
+    color: var(--vscode-input-foreground);
+    background: var(--vscode-input-background);
+    border: var(--genie-stroke) solid var(--vscode-input-border, transparent);
+    border-radius: var(--genie-radius-s);
+}
+
+textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 2px;
+    resize: none;
+    overflow-y: auto;
+    line-height: 1.5;
+    min-height: 1.5em;
+    max-height: calc(8 * 1.5em + 8px);
+}
+
+textarea::placeholder {
+    color: var(--vscode-input-placeholderForeground);
+    opacity: 1;
+}
+
+:focus-visible {
+    outline: var(--genie-stroke) solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+}
+
+/* A text button, as VS Code's own (.monaco-text-button): the same radius, padding and type size. */
+button {
+    font-family: inherit;
+    font-size: var(--genie-font-size);
+    line-height: 18px;
+    color: var(--vscode-button-foreground);
+    background: var(--vscode-button-background);
+    border: var(--genie-stroke) solid var(--vscode-button-border, transparent);
+    border-radius: var(--genie-radius-s);
+    padding: 4px 10px;
+    cursor: pointer;
+}
+
+button:hover {
+    background: var(--vscode-button-hoverBackground);
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+button.secondary {
+    color: var(--vscode-button-secondaryForeground);
+    background: var(--vscode-button-secondaryBackground);
+    border-color: var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
+}
+
+button.secondary:hover {
+    background: var(--vscode-button-secondaryHoverBackground);
+}
+
+/* Quiet buttons: no frame until they're hovered, as Copilot's toolbar and its icon actions. */
+button.ghost,
+button.icon,
+button.icon-action {
+    background: transparent;
+    color: var(--vscode-foreground);
+    border: var(--genie-stroke) solid transparent;
+    padding: 2px 4px;
+    font-size: 12px;
+    line-height: normal;
+}
+
+button.ghost:hover,
+button.icon:hover,
+button.icon-action:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+}
+
+button.ghost:disabled,
+button.send:disabled {
+    opacity: 0.4;
+}
+
+button.icon,
+button.icon-action {
+    color: var(--vscode-icon-foreground);
+}
+
+button.ghost.mode-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--vscode-descriptionForeground);
+    max-width: 100%;
+}
+
+button.ghost.mode-button:hover {
+    color: var(--vscode-foreground);
+}
+
+button.ghost.mode-button .codicon-chevron-down {
+    font-size: 12px;
+}
+
+/* The send button, a quiet ghost; while a reply runs it is Stop, in the same place, with a ghost's hover. */
+button.send {
+    border: 0;
+    font-size: 16px;
+    padding: 2px 4px;
+    line-height: 1;
+}
+
+button.send.stop {
+    color: var(--vscode-icon-foreground);
+}
+
+/* The primary answer of an approval. */
+button.primary {
+    color: var(--vscode-button-foreground);
+    background: var(--vscode-button-background);
+}
+
+a {
+    color: var(--vscode-textLink-foreground);
+}
+
+#timeline {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    padding: 0 4px 0 2px;
+}
+
+.msg {
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+/* The user's message, in a bubble on the right, as Copilot's request bubble. Its edge shows in a high contrast theme. */
+.msg.user {
+    align-self: flex-end;
+    max-width: 90%;
+    width: fit-content;
+    background: var(--vscode-chat-requestBubbleBackground, var(--vscode-input-background));
+    border: var(--genie-stroke) solid var(--vscode-contrastBorder, transparent);
+    border-radius: var(--genie-radius-m);
+    padding: 8px 12px;
+    white-space: pre-wrap;
+}
+
+.msg.user .context {
+    display: block;
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--genie-font-size-small);
+    margin-top: 2px;
+}
+
+.msg p {
+    margin: 0 0 8px;
+}
+
+.msg p:last-child {
+    margin-bottom: 0;
+}
+
+.msg h4 {
+    margin: 0.6em 0 0.3em;
+    font-size: 1em;
+}
+
+.msg ul,
+.msg ol {
+    margin: 0.3em 0 8px;
+    padding-left: 1.4em;
+}
+
+pre,
+code {
+    font-family: var(--vscode-editor-font-family);
+    font-size: var(--vscode-editor-font-size);
+}
+
+code {
+    background: var(--vscode-textCodeBlock-background);
+    padding: 0 3px;
+    border-radius: var(--genie-radius-xs);
+}
+
+pre {
+    background: var(--vscode-textCodeBlock-background);
+    padding: 6px 8px;
+    border-radius: var(--genie-radius-s);
+    overflow-x: auto;
+    white-space: pre;
+    margin: 4px 0;
+}
+
+pre code {
+    background: transparent;
+    padding: 0;
+}
+
+button.file-link {
+    background: none;
+    color: var(--vscode-textLink-foreground);
+    border: 0;
+    padding: 0;
+    font-family: var(--vscode-editor-font-family);
+    font-size: var(--vscode-editor-font-size);
+    text-decoration: underline;
+}
+
+button.file-link:hover {
+    background: none;
+    color: var(--vscode-textLink-activeForeground);
+}
+
+/* A tool row, as Copilot's: a chevron and quiet text, with no box and no marker of the browser's own. */
+details {
+    margin: 2px 0;
+}
+
+summary {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    color: var(--vscode-descriptionForeground);
+    list-style: none;
+}
+
+summary::-webkit-details-marker {
+    display: none;
+}
+
+summary::marker {
+    content: "";
+}
+
+summary .codicon-chevron-right {
+    font-size: 14px;
+    transition: transform 0.1s ease-out;
+}
+
+details[open] > summary .codicon-chevron-right {
+    transform: rotate(90deg);
+}
+
+details.step {
+    margin: 2px 0 2px 18px;
+}
+
+details.step > summary {
+    color: var(--vscode-foreground);
+}
+
+/* A command's output, in a monospace block, shown when the command is opened. */
+details.step > pre {
+    margin: 4px 0 6px;
+}
+
+.card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+/* A file change, as Copilot's editing session: a header row, then one row per file. */
+.changes {
+    border: var(--genie-stroke) solid
+        var(--vscode-chat-requestBorder, var(--vscode-contrastBorder, transparent));
+    border-radius: var(--genie-radius-m);
+    padding: 4px 0;
+    gap: 0;
+}
+
+.changes-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--genie-font-size-small);
+}
+
+/* A long line in a diff wraps, rather than scrolling the side bar sideways. */
+.diff {
+    font-family: var(--vscode-editor-font-family);
+    font-size: var(--vscode-editor-font-size);
+    white-space: normal;
+    overflow-x: hidden;
+    margin: 4px 8px 0;
+    padding: 4px 0;
+    background: var(--vscode-textCodeBlock-background);
+    border-radius: var(--genie-radius-s);
+}
+
+.diff .line {
+    display: block;
+    padding: 0 6px;
+    min-height: 1.3em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.diff .add {
+    background: var(--vscode-diffEditor-insertedLineBackground, rgba(80, 200, 120, 0.15));
+}
+
+.diff .remove {
+    background: var(--vscode-diffEditor-removedLineBackground, rgba(230, 80, 80, 0.15));
+}
+
+.diff .hunk {
+    color: var(--vscode-descriptionForeground);
+}
+
+/* Lines added and removed: the chat's colours, else git's. */
+.added {
+    color: var(
+        --vscode-chat-linesAddedForeground,
+        var(--vscode-gitDecoration-addedResourceForeground, #3fb950)
+    );
+}
+
+.removed {
+    color: var(
+        --vscode-chat-linesRemovedForeground,
+        var(--vscode-gitDecoration-deletedResourceForeground, #f85149)
+    );
+}
+
+/* The progress line above the input, and the status line of a message: quiet, and no live region of their own. */
+.status {
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--genie-font-size-small);
+}
+
+.progress {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 2px;
+    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+}
+
+.error {
+    color: var(--vscode-errorForeground);
+}
+
+/* Genie's own message keeps its line breaks, as it words them. */
+.message {
+    white-space: pre-line;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+
+.command {
+    font-family: var(--vscode-editor-font-family);
+    font-size: var(--vscode-editor-font-size);
+    word-break: break-all;
+}
+
+/* A command or a path, as a block in an approval. */
+.code-block {
+    display: block;
+    font-family: var(--vscode-editor-font-family);
+    font-size: var(--vscode-editor-font-size);
+    padding: 4px 8px;
+    background: var(--vscode-textCodeBlock-background);
+    border-radius: var(--genie-radius-s);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.copy-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+.copy-line pre {
+    flex: 1;
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* The approval card, as Copilot's confirmation widget. */
+.card.approval {
+    gap: 8px;
+    border: var(--genie-stroke) solid
+        var(
+            --vscode-chat-requestBorder,
+            var(--vscode-panel-border, var(--vscode-contrastBorder, transparent))
+        );
+    border-radius: var(--genie-radius-m);
+    padding: 8px 12px;
+}
+
+/* An answered approval: one quiet line, as a tool row, and its details open from it. */
+details.approval-done {
+    margin: 2px 0;
+}
+
+details.approval-done > summary {
+    color: var(--vscode-descriptionForeground);
+}
+
+.approval-line {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.approval-details {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0 2px 18px;
+}
+
+.card.approval .title {
+    font-weight: 600;
+}
+
+/* Approve, with a split chevron for the session's allowance: two halves of one button. */
+.split {
+    display: inline-flex;
+    align-items: stretch;
+}
+
+.split > button.primary:first-child {
+    border-radius: var(--genie-radius-s) 0 0 var(--genie-radius-s);
+}
+
+.split > button.primary:last-child {
+    border-radius: 0 var(--genie-radius-s) var(--genie-radius-s) 0;
+    border-left: var(--genie-stroke) solid var(--vscode-button-separatorForeground, transparent);
+    padding: 4px 2px;
+}
+
+/* A changes row: the name truncates; the status, the counts and the Review and Undo icons never wrap. */
+.file-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    min-width: 0;
+    min-height: 22px;
+    padding: 0 8px;
+}
+
+.file-row:hover,
+.file-row:focus-within {
+    background: var(--vscode-list-hoverBackground);
+}
+
+.file-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+}
+
+.file-row > .status,
+.file-row > .added,
+.file-row > .removed {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+button.file-link.file-name {
+    text-decoration: none;
+}
+
+button.file-link.file-name:hover {
+    text-decoration: underline;
+}
+
+/* Review and Undo are always there, at the description colour; they brighten on hover and on focus. */
+.file-row .file-actions {
+    display: inline-flex;
+    flex: 0 0 auto;
+    gap: 2px;
+}
+
+.file-row button.icon-action {
+    color: var(--vscode-descriptionForeground);
+}
+
+.file-row button.icon-action:hover,
+.file-row button.icon-action:focus-visible {
+    color: var(--vscode-foreground);
+}
+
+/* The changed file's icon, and the status of a file the page can't undo. */
+.file-row .codicon-file {
+    color: var(--vscode-icon-foreground);
+}
+
+.chip-file {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 18px;
+    box-sizing: border-box;
+    padding: 0 4px 0 6px;
+    border: var(--genie-stroke) solid
+        var(--vscode-chat-requestBorder, var(--vscode-input-border, transparent));
+    border-radius: var(--genie-radius-s);
+    font-size: var(--genie-font-size-small);
+    white-space: nowrap;
+}
+
+/* The input box: one rounded container, with the context on top, the text in the middle and the toolbar below. */
+.input-box {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    box-sizing: border-box;
+    padding: 6px 6px 4px 8px;
+    background: var(--vscode-input-background);
+    border: var(--genie-stroke) solid
+        var(--vscode-input-border, var(--vscode-chat-requestBorder, transparent));
+    border-radius: var(--genie-radius-l);
+}
+
+.input-box:focus-within {
+    border-color: var(--vscode-focusBorder);
+}
+
+.attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.attachment {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 18px;
+    box-sizing: border-box;
+    padding: 0 2px 0 6px;
+    border: var(--genie-stroke) solid
+        var(--vscode-chat-requestBorder, var(--vscode-input-border, transparent));
+    border-radius: var(--genie-radius-s);
+    font-size: var(--genie-font-size-small);
+    white-space: nowrap;
+    max-width: 100%;
+}
+
+.attachment .codicon-file {
+    font-size: 14px;
+}
+
+.attachment button.icon {
+    padding: 0 2px;
+    font-size: 12px;
+}
+
+#context-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.input-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+}
+
+/* The status line under the box: the profile (its host and default workspace are the tooltip), and the model. */
+.status-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0;
+    padding: 0 2px;
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--genie-font-size-small);
+}
+
+.quiet {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.quiet + .quiet::before {
+    content: "·";
+    margin: 0 6px;
+}
+
+/* The permission picker: a popup above its button, as VS Code's action widget. */
+.menu {
+    position: fixed;
+    z-index: 20;
+    box-sizing: border-box;
+    min-width: 220px;
+    max-width: calc(100vw - 16px);
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: 4px 0;
+    color: var(--vscode-menu-foreground, var(--vscode-foreground));
+    background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+    border: var(--genie-stroke) solid
+        var(--vscode-widget-border, var(--vscode-editorHoverWidget-border, transparent));
+    border-radius: var(--genie-radius-l);
+    box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+    font-size: var(--genie-font-size);
+}
+
+.menu-option {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) 16px;
+    gap: 8px;
+    align-items: start;
+    margin: 0 4px;
+    padding: 4px 8px;
+    border-radius: var(--genie-radius-s);
+    border: var(--genie-stroke) solid transparent;
+    cursor: pointer;
+    outline: none;
+}
+
+.menu-option:hover {
+    background: var(--vscode-list-hoverBackground);
+}
+
+.menu-option:focus-visible {
+    border-color: var(--vscode-focusBorder);
+}
+
+/* The current mode: its row, and an outline in a high contrast theme, where the background alone doesn't show it. */
+.menu-option[aria-selected="true"] {
+    color: var(--vscode-list-activeSelectionForeground, var(--vscode-foreground));
+    background: var(--vscode-list-activeSelectionBackground);
+    outline: var(--genie-stroke) solid var(--vscode-contrastActiveBorder, transparent);
+    outline-offset: -1px;
+}
+
+.menu-option[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.menu-option .codicon:first-child {
+    margin-top: 2px;
+}
+
+.menu-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+/* The picker's description is one short line, and wraps to a second in a narrow panel; the tooltip has the full explanation. */
+.menu-option .desc {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    color: var(--vscode-descriptionForeground);
+    font-size: var(--genie-font-size-small);
+    line-height: 1.4;
+}
+
+.menu-option .check {
+    visibility: hidden;
+    margin-top: 2px;
+}
+
+.menu-option[aria-selected="true"] .check {
+    visibility: visible;
+}
+
+/* The page's header, and the setup card. */
+#setup {
+    padding: 4px 2px;
+}
+
+#setup h2 {
+    margin: 0 0 6px;
+    font-size: var(--genie-font-size);
+    font-weight: 600;
+}
+
+#setup p {
+    margin: 0 0 8px;
+}
+
+.approval-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.approval-links button.ghost {
+    font-size: var(--genie-font-size-small);
+}

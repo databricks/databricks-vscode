@@ -71,6 +71,7 @@
         "@databricks/sdk-workspacefiles": "0.0.1",
         "@databricks/sdk-workspaces": "0.51.3",
         "@highlightjs/cdn-assets": "11.12.0",
+        "@vscode/codicons": "0.0.36",
         "@vscode/debugadapter": "^1.68.0",
         "@vscode/debugprotocol": "^1.68.0",
         "@vscode/extension-telemetry": "^1.5.2",
@@ -820,6 +821,27 @@
                     "dark": "resources/dark/databricks-run-icon.svg",
                     "light": "resources/light/databricks-run-icon.svg"
                 }
+            },
+            {
+                "command": "databricks.genie.newConversation",
+                "title": "New conversation",
+                "icon": "$(add)",
+                "category": "Databricks",
+                "enablement": "!databricks.context.host.noGenie"
+            },
+            {
+                "command": "databricks.genie.conversations",
+                "title": "Conversations",
+                "icon": "$(history)",
+                "category": "Databricks",
+                "enablement": "!databricks.context.host.noGenie"
+            },
+            {
+                "command": "databricks.genie.openInEditor",
+                "title": "Open Genie Code in editor tab",
+                "icon": "$(link-external)",
+                "category": "Databricks",
+                "enablement": "!databricks.context.host.noGenie"
             }
         ],
         "configuration": [
@@ -847,10 +869,12 @@
                         "default": [],
                         "items": {
                             "enum": [
-                                "views.cluster"
+                                "views.cluster",
+                                "views.genie"
                             ],
                             "enumDescriptions": [
-                                "Show cluster view in the explorer."
+                                "Show cluster view in the explorer.",
+                                "Show the Genie Code panel. It needs Genie Code CLI 0.6 or later."
                             ],
                             "type": "string"
                         },
@@ -913,6 +937,18 @@
         ],
         "menus": {
             "commandPalette": [
+                {
+                    "command": "databricks.genie.newConversation",
+                    "when": "databricks.feature.views.genie"
+                },
+                {
+                    "command": "databricks.genie.conversations",
+                    "when": "databricks.feature.views.genie"
+                },
+                {
+                    "command": "databricks.genie.openInEditor",
+                    "when": "databricks.feature.views.genie"
+                },
                 {
                     "command": "databricks.connection.signInAgain",
                     "when": "false"
@@ -1617,6 +1653,11 @@
                     "command": "databricks.bundle.variable.reset",
                     "when": "view == configurationView && viewItem =~ /^databricks.configuration.group.variables$/ && !databricks.context.bundle.busy",
                     "group": "inline@2"
+                },
+                {
+                    "command": "databricks.genie.openInEditor",
+                    "when": "view == modelsAndAiToolsView && viewItem =~ /^databricks.genie.row$/ && databricks.context.host.noSecondarySideBar && databricks.feature.views.genie",
+                    "group": "inline@0"
                 }
             ],
             "view/title": [
@@ -1695,6 +1736,21 @@
                 {
                     "command": "databricks.feedback.send",
                     "when": "view == configurationView"
+                },
+                {
+                    "command": "databricks.genie.newConversation",
+                    "when": "view == genieChatView",
+                    "group": "navigation@1"
+                },
+                {
+                    "command": "databricks.genie.conversations",
+                    "when": "view == genieChatView",
+                    "group": "navigation@2"
+                },
+                {
+                    "command": "databricks.genie.openInEditor",
+                    "when": "view == genieChatView",
+                    "group": "navigation@3"
                 }
             ],
             "databricks.cluster.filter": [
@@ -1754,6 +1810,13 @@
                 {
                     "id": "databricksBar",
                     "title": "Databricks",
+                    "icon": "resources/light/logo.svg"
+                }
+            ],
+            "secondarySidebar": [
+                {
+                    "id": "databricksGenie",
+                    "title": "Genie Code",
                     "icon": "resources/light/logo.svg"
                 }
             ]
@@ -1843,6 +1906,14 @@
                     "id": "unityCatalogView",
                     "name": "Unity Catalog",
                     "when": "databricks.context.activated && (databricks.context.connected || databricks.context.host.fixedIdentity)"
+                }
+            ],
+            "databricksGenie": [
+                {
+                    "type": "webview",
+                    "id": "genieChatView",
+                    "name": "Genie Code",
+                    "when": "!databricks.context.host.noGenie && databricks.feature.views.genie"
                 }
             ]
         },

@@ -329,17 +329,23 @@ function checkPackage(stage, entries, binName) {
     }
     // The detail panel reads its libraries out of node_modules (UnityCatalogDetailPanel.ts).
     const panelRequire = createRequire(path.join(stage, "package.json"));
-    for (const specifier of ["markdown-it/browser", "@highlightjs/cdn-assets/highlight.min.js"]) {
+    // The Genie Code page reads the codicons' stylesheet, and the font the stylesheet names (features/genie/page.ts).
+    for (const specifier of [
+        "markdown-it/browser",
+        "@highlightjs/cdn-assets/highlight.min.js",
+        "@vscode/codicons/dist/codicon.css",
+        "@vscode/codicons/dist/codicon.ttf",
+    ]) {
         try {
             const relative = path
                 .relative(stage, panelRequire.resolve(specifier))
                 .split(path.sep)
                 .join("/");
             if (!files.has(relative)) {
-                problems.push(`the Unity Catalog panel's ${specifier} isn't packaged`);
+                problems.push(`the panel's ${specifier} isn't packaged`);
             }
         } catch {
-            problems.push(`the Unity Catalog panel's ${specifier} doesn't resolve in the package`);
+            problems.push(`the panel's ${specifier} doesn't resolve in the package`);
         }
     }
     return problems;
