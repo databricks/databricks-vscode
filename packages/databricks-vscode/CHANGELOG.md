@@ -1,3 +1,16 @@
+# Unreleased
+
+## packages/databricks-vscode
+
+The extension now bundles Databricks CLI 1.32.0. Bundle validation rejects resource keys containing `*`. If you already deployed such a resource, [unbind it before renaming the key and bind it again](https://github.com/databricks/cli/pull/8601) to avoid recreating it.
+
+### Fixed
+
+- Sync and deploy keep the workspace copy of a file when the local file is unreadable or an `.ipynb` notebook contains invalid JSON.
+- Sync no longer overwrites or deletes deployment locks and state files when `workspace.state_path` is inside `workspace.file_path`.
+- Deploy and destroy keep a resource in state when the workspace rejects its deletion, even when deployment history is off.
+- Remote SSH sessions retry the connection for up to 100 seconds when the network is unreachable.
+
 # Release: v3.4.0
 
 ## packages/databricks-vscode

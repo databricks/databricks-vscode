@@ -111,13 +111,11 @@ describe("Bundle Init", async function () {
         await browser.keys(Array.from({ length: 200 }, () => Key.Backspace));
         await sleep(1000);
 
-        //select temaplate type
         await browser.keys("default-python".split(""));
         await sleep(3000);
         await browser.keys([Key.Enter]);
-        //enter project name temaplate type
-        await browser.keys(projectName.split(""));
         await sleep(3000);
+        await browser.keys(projectName.split(""));
         await browser.keys([Key.Enter]);
         await browser.waitUntil(
             async () => {
