@@ -78,12 +78,11 @@ export async function getResourceSubItems(
     resourceName: string,
     ...subItemNames: string[]
 ) {
-    const resourceViewItem = await getResourceViewItem(
+    const resourceViewItem = await waitForResourceViewItem(
         resourceExplorerView,
         resourceType,
         resourceName,
     );
-    assert(resourceViewItem, `Resource view item with name ${resourceName} not found`);
     return await resourceExplorerView.openItem(
         RESOURCES,
         resourceType,

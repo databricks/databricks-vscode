@@ -3,14 +3,15 @@ import * as fs from "fs/promises";
 import assert from "node:assert";
 import { CustomTreeSection } from "wdio-vscode-service";
 import { createProjectWithJob, getUniqueResourceName } from "./utils/bundle-fixtures.ts";
-import { getLocalFolderTreeItem, waitForInput, waitForLogin } from "./utils/configuration.ts";
+import { waitForInput, waitForLocalFolderTreeItem, waitForLogin } from "./utils/configuration.ts";
 import { dismissNotifications } from "./utils/dismiss-notifications.ts";
 import { getResourceViewItem } from "./utils/explorer.ts";
 import { getViewSection } from "./utils/view.ts";
 
 /*
- * Ported from the frozen suite. Only the imports differ (the helpers live in
- * several files here), and `jobs` has a type.
+ * Ported from the frozen suite. The imports differ (the helpers live in
+ * several files here), and `jobs` has a type. It waits longer for the welcome
+ * screen, and waits for the Local Folder item instead of reading it once.
  */
 describe("Bundle in a sub folder", async function () {
     this.timeout(3 * 60 * 1000);
@@ -37,23 +38,28 @@ describe("Bundle in a sub folder", async function () {
             if (folder === "nested1") {
                 console.log("Selecting Databricks Project Folder through the welcome screen UI");
                 const section = await getViewSection("PROJECT");
-                const chooseProjectButton = await browser.waitUntil(async () => {
-                    const welcome = await section!.findWelcomeContent();
-                    const buttons = await welcome!.getButtons();
-                    for (const button of buttons) {
-                        const title = await button.getTitle();
-                        if (title === "Choose a project") {
-                            return button;
+                const chooseProjectButton = await browser.waitUntil(
+                    async () => {
+                        const welcome = await section!.findWelcomeContent();
+                        for (const button of (await welcome?.getButtons()) ?? []) {
+                            if ((await button.getTitle()) === "Choose a project") {
+                                return button;
+                            }
                         }
-                    }
-                });
+                        return false;
+                    },
+                    {
+                        timeout: 60_000,
+                        timeoutMsg: "PROJECT never offered to choose a project",
+                    },
+                );
                 assert(chooseProjectButton, "'Choose a project' button doesn't exist");
                 await chooseProjectButton.elem.click();
             } else {
                 console.log("Selecting Databricks Project Folder though a tree item command");
                 await dismissNotifications();
-                const localFolderItem = await getLocalFolderTreeItem("nested1");
-                await localFolderItem!.select();
+                const localFolderItem = await waitForLocalFolderTreeItem("nested1");
+                await localFolderItem.select();
             }
 
             const subFoldersInput = await waitForInput();
@@ -67,8 +73,7 @@ describe("Bundle in a sub folder", async function () {
         });
 
         it(`should show a Local Folder configuration item for ${folder}`, async () => {
-            const localFolderItem = await getLocalFolderTreeItem(folder);
-            assert.ok(localFolderItem, "Local Folder configuration item not found");
+            await waitForLocalFolderTreeItem(folder);
         });
 
         it(`should show a job in the resource explorer for ${folder}`, async () => {

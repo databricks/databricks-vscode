@@ -79,6 +79,23 @@ export async function getLocalFolderTreeItem(folder: string) {
     return undefined;
 }
 
+/**
+ * Waits for the PROJECT section's "Local Folder" item that points at `folder`.
+ * The view redraws all its rows when the bundle's deployed state loads, as
+ * right after login, so one read (`getLocalFolderTreeItem`) can miss it.
+ */
+export async function waitForLocalFolderTreeItem(folder: string) {
+    return await waitUntilSeen(
+        () => getLocalFolderTreeItem(folder),
+        {
+            timeout: 60_000,
+            interval: 1_000,
+            timeoutMsg: `PROJECT showed no Local Folder item for ${folder}`,
+        },
+        () => 'the "Local Folder description" lines above show what it found',
+    );
+}
+
 /** The PROJECT section's top-level item whose label contains `label`, any case; or another view's. */
 export async function getConfigurationItem(
     label: string,
