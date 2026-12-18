@@ -29,3 +29,63 @@ updates:
       # ~7d mirror window plus buffer, matching the npm block above.
       cooldown:
           default-days: 10
+
+    # 2.x, on release/2.x until its last release. Dependabot reads only the default branch's
+    # config, so 2.x's updates are configured here, with 2.x's own rules. Security updates
+    # don't support another branch: 2.x gets only these version updates.
+    - package-ecosystem: "npm"
+      directory: "/packages/databricks-vscode"
+      target-branch: "release/2.x"
+      schedule:
+          interval: "daily"
+      # As on 2.x: "chore(deps): bump ...".
+      commit-message:
+          prefix: "chore"
+          include: "scope"
+      # The JFrog mirror window, as above.
+      cooldown:
+          default-days: 10
+      ignore:
+          - dependency-name: "@databricks/*"
+          # ESM-only majors: 2.x's build and tests run on ts-node (CommonJS).
+          - dependency-name: "yargs"
+            versions: [">=18"]
+          - dependency-name: "chai"
+            versions: [">=5"]
+          - dependency-name: "@types/chai"
+            versions: [">=5"]
+          # Must not run ahead of 2.x's engines.vscode (^1.104.0).
+          - dependency-name: "@types/vscode"
+            versions: [">=1.105"]
+          # 2.x's Node floor (engines.node ">=22").
+          - dependency-name: "@types/node"
+            versions: [">=23"]
+          # TypeScript 7 drops the `moduleResolution: node10` of 2.x's tsconfig_base.
+          - dependency-name: "typescript"
+            versions: [">=7"]
+    - package-ecosystem: "npm"
+      directory: "/packages/databricks-vscode-types"
+      target-branch: "release/2.x"
+      schedule:
+          interval: "daily"
+      commit-message:
+          prefix: "chore"
+          include: "scope"
+      cooldown:
+          default-days: 10
+      ignore:
+          - dependency-name: "@databricks/*"
+          - dependency-name: "@types/vscode"
+            versions: [">=1.105"]
+          - dependency-name: "typescript"
+            versions: [">=7"]
+    - package-ecosystem: github-actions
+      directory: /
+      target-branch: "release/2.x"
+      schedule:
+          interval: monthly
+      commit-message:
+          prefix: "chore"
+          include: "scope"
+      cooldown:
+          default-days: 10
