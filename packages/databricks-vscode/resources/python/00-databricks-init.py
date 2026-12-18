@@ -105,6 +105,45 @@ class _NoComputeSession:
         raise RuntimeError(NO_COMPUTE_MESSAGE)
 
 
+@disposable
+def _hand_over_session_slots(injected):
+    """Lets the first session a cell builds become pyspark's default and active one.
+
+    pyspark makes the first session created the process's default and the thread's active
+    session, and a later one doesn't replace them. `SparkSession.active()` (a Python UDTF
+    called directly, libraries) and pyspark's own `SparkSession.builder.getOrCreate()` return
+    that session. The kernel builds `spark` before any cell, so without this a session a cell
+    builds, say `DatabricksSession.builder.withEnvironment(env).getOrCreate()`, never takes
+    those slots, and that work runs without the user's UDF dependencies. Under plain `python`
+    the user's session is the first one.
+
+    It wraps pyspark's private `_set_default_and_active_session` once: the next session other
+    than `injected` empties the slots `injected` holds, puts the original back and takes them.
+    Without that private API (no Spark Connect) it does nothing. The wrapper uses only its
+    closure, so it keeps working after `setup()` removes this function from the namespace.
+    """
+    try:
+        from pyspark.sql.connect.session import SparkSession as RemoteSparkSession
+    except Exception:
+        return
+    original = RemoteSparkSession.__dict__.get("_set_default_and_active_session")
+    if not isinstance(original, classmethod) or not all(
+            hasattr(RemoteSparkSession, name) for name in ("_lock", "_default_session", "_active_session")):
+        return
+
+    def _set_default_and_active_session(cls, session):
+        if session is not injected:
+            RemoteSparkSession._set_default_and_active_session = original
+            with cls._lock:
+                if cls._default_session is injected:
+                    cls._default_session = None
+            if getattr(cls._active_session, "session", None) is injected:
+                cls._active_session.session = None
+        original.__func__(cls, session)
+
+    RemoteSparkSession._set_default_and_active_session = classmethod(_set_default_and_active_session)
+
+
 @logErrorAndContinue
 @disposable
 def create_and_register_databricks_globals(start_session: bool = True):
@@ -136,6 +175,7 @@ def create_and_register_databricks_globals(start_session: bool = True):
     sql = spark.sql
     globals()['spark'] = spark
     globals()['sql'] = sql
+    _hand_over_session_slots(spark)
 
 
 @disposable
