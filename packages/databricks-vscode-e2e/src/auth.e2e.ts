@@ -17,13 +17,17 @@ describe("Configure Databricks Extension", async function () {
 
     it("should wait for a welcome screen", async () => {
         const section = await getViewSection("PROJECT");
-        const welcomeButtons = await browser.waitUntil(async () => {
-            const welcome = await section!.findWelcomeContent();
-            const buttons = await welcome!.getButtons();
-            if (buttons?.length >= 2) {
-                return buttons;
-            }
-        });
+        const welcomeButtons = await browser.waitUntil(
+            async () => {
+                const welcome = await section!.findWelcomeContent();
+                const buttons = (await welcome?.getButtons()) ?? [];
+                return buttons.length >= 2 ? buttons : false;
+            },
+            {
+                timeout: 60_000,
+                timeoutMsg: "PROJECT's welcome buttons didn't show",
+            },
+        );
         assert(welcomeButtons, "Welcome buttons don't exist");
     });
 
