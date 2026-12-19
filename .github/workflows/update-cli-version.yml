@@ -1,7 +1,9 @@
 name: update-cli-version
 
-# Opens a pull request that pins the bundled Databricks CLI to the given version. Run it from the
-# branch the pull request should target ("Use workflow from: release/3.x", or main after the swap).
+# Opens a pull request that pins the bundled Databricks CLI to the given version, into the branch
+# it runs from. The CLI's release workflow (databricks/cli release-prs.yml) runs it on main. From
+# main, it then runs release/2.x's own update-cli-version.yml with the same version, so 2.x gets
+# the update too, until its last release.
 on:
     workflow_dispatch:
         inputs:
@@ -9,6 +11,11 @@ on:
                 description: "Databricks CLI version, x.y.z"
                 required: true
                 type: string
+            release_2x:
+                description: "From main, also open the update for 2.x (release/2.x)"
+                required: false
+                type: boolean
+                default: true
 
 jobs:
     update-cli-version:
@@ -33,6 +40,7 @@ jobs:
                   sudo apt-get install -y jq
 
             - name: Update CLI version
+              id: update
               run: |
                   if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
                       echo "::error::The CLI version must be x.y.z, not \"$VERSION\"."
@@ -40,6 +48,9 @@ jobs:
                   fi
                   jq --indent 4 --arg version "$VERSION" '.cli.version = $version' packages/databricks-vscode/package.json > tmp.json
                   mv tmp.json packages/databricks-vscode/package.json
+                  # A branch per base branch: release/2.x's run uses update-cli-v<version>, and
+                  # sharing it would push one base's update over the other's.
+                  echo "branch=update-cli-v$VERSION-${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
 
             - name: Create a pull request
               uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
@@ -50,6 +61,25 @@ jobs:
                   commit-message: Update Databricks CLI to v${{ inputs.version }}
                   body: Update Databricks CLI to v${{ inputs.version }}
                   committer: GitHub <noreply@github.com>
-                  branch: update-cli-v${{ inputs.version }}
+                  branch: ${{ steps.update.outputs.branch }}
                   title: "Update Databricks CLI to v${{ inputs.version }}"
                   draft: false
+
+    # Runs release/2.x's workflow, which opens 2.x's pull request. Remove this job after the last
+    # 2.x release.
+    update-cli-version-2x:
+        needs: update-cli-version
+        if: github.ref_name == 'main' && inputs.release_2x
+        runs-on:
+            group: databricks-protected-runner-group
+            labels: linux-ubuntu-latest
+
+        permissions:
+            actions: write
+
+        steps:
+            - name: Run update-cli-version on release/2.x
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  VERSION: ${{ inputs.version }}
+              run: gh workflow run update-cli-version.yml --repo "$GITHUB_REPOSITORY" --ref release/2.x -f version="$VERSION"
