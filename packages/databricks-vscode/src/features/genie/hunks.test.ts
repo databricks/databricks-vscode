@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { applyHunks, deletedContent, parseHunks, parseTurnDiff, undoStep } from "./hunks";
 
@@ -57,10 +58,12 @@ describe("parseTurnDiff", () => {
             "@@ -0,0 +1 @@",
             "+hello",
         ].join("\n");
-        const files = parseTurnDiff(diff, "/work");
+        // The paths resolve as on the platform: `C:\\work\\calc.py` on Windows.
+        const root = path.resolve("/work");
+        const files = parseTurnDiff(diff, root);
         expect(files.map((f) => [f.name, f.path, f.added, f.removed])).toEqual([
-            ["calc.py", "/work/calc.py", 1, 1],
-            ["notes/a.md", "/work/notes/a.md", 1, 0],
+            ["calc.py", path.join(root, "calc.py"), 1, 1],
+            ["notes/a.md", path.join(root, "notes", "a.md"), 1, 0],
         ]);
     });
 

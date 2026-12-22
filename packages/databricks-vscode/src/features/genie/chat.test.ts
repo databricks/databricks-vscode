@@ -302,7 +302,7 @@ describe("GenieChat setup", () => {
             kind: "confirmSetUp",
             access: "dev",
             default: "dev",
-            configFile: path.join("~", ".genie", "config.toml"),
+            configFile: "~/.genie/config.toml",
         });
         expect(writes(server)).toEqual([]);
         page.send({ type: "setUp" });

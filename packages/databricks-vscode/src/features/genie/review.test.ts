@@ -1,3 +1,4 @@
+import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Uri } from "vscode";
 import { host } from "../../test-support/vscode";
@@ -6,14 +7,17 @@ import { parseTurnDiff, type TurnFile } from "./hunks";
 
 /** Genie's edit to calc.py: the file had `a - b` and now has `a + b`. */
 const HUNKS = "@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a - b\n+    return a + b\n";
-const CALC = "/work/calc.py";
+/** The folder, resolved as the code resolves it (`C:\\work` on Windows), so the fake files and documents match. */
+const ROOT = path.resolve("/work");
+const CALC = path.join(ROOT, "calc.py");
+const OTHER = path.join(ROOT, "other.py");
 const AFTER = "def add(a, b):\n    return a + b\n";
 const BEFORE = "def add(a, b):\n    return a - b\n";
 
 function turnFile(file = "calc.py"): TurnFile {
     const [parsed] = parseTurnDiff(
         `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n${HUNKS}`,
-        "/work",
+        ROOT,
     );
     if (parsed === undefined) {
         throw new Error("the fixture has no file");
@@ -111,9 +115,9 @@ describe("undoFiles", () => {
 
     it("reports each file of a turn that VS Code didn't apply as failed", async () => {
         host.files.set(CALC, Buffer.from(AFTER));
-        host.files.set("/work/other.py", Buffer.from(AFTER));
+        host.files.set(OTHER, Buffer.from(AFTER));
         openDocument(CALC, AFTER, false);
-        openDocument("/work/other.py", AFTER, false);
+        openDocument(OTHER, AFTER, false);
         host.applyEdits = false;
         expect(await undoFiles([turnFile(), turnFile("other.py")])).toEqual(["failed", "failed"]);
     });
