@@ -240,6 +240,39 @@ describe("DbConnectRunner", () => {
         });
     });
 
+    describe("a launch configuration's gate (RUN-06)", () => {
+        it("is debug's gate, with no file to check: the checked interpreter, then the env file, starting nothing", async () => {
+            const { r, log, debugged } = runner();
+            expect(await r.launchInterpreter()).toBe("/work/project/.venv/bin/python");
+            expect(log).toEqual(["readiness", "envFile"]);
+            expect(debugged).toEqual([]);
+        });
+
+        it("runs the setup when not ready, and stops quietly if it still isn't", async () => {
+            const { r, log } = runner({ statuses: ["notReady"] });
+            expect(await r.launchInterpreter()).toBeUndefined();
+            expect(log).toEqual(["readiness", "setup", "readiness"]);
+        });
+
+        it("pins the interpreter the setup adopted when the selected one lacks databricks-connect (uv)", async () => {
+            const adopted = "/work/project/.venv/bin/python";
+            const { r, log } = runner({
+                executable: "/usr/bin/python3",
+                dbConnect: { kind: "missing" },
+                setupInstalls: true,
+                setupAdopts: adopted,
+            });
+            expect(await r.launchInterpreter()).toBe(adopted);
+            expect(log).toEqual(["readiness", "setup", "envFile"]);
+        });
+
+        it("keeps the gate's errors", async () => {
+            await expect(runner({ executable: undefined }).r.launchInterpreter()).rejects.toThrow(
+                "No python executable found",
+            );
+        });
+    });
+
     describe("databricks-connect on the selected interpreter (uv)", () => {
         const missing: PackageProbe = { kind: "missing" };
         afterEach(() => vi.restoreAllMocks());
@@ -358,6 +391,7 @@ describe("DbConnectRunner", () => {
         for (const run of [
             (r: DbConnectRunner) => r.run("/work/project/hello.py"),
             (r: DbConnectRunner) => r.debug("/work/project/hello.py"),
+            (r: DbConnectRunner) => r.launchInterpreter(),
         ]) {
             const { r, log } = runner({ statuses: ["notReady"], missing: ["ms-python.python"] });
             await expect(run(r)).rejects.toMatchObject({ code: "EXTENSION_MISSING" });

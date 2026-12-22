@@ -807,8 +807,8 @@
                 "enablement": "databricks.context.activated && databricks.context.connected && !databricks.context.host.givenPython",
                 "category": "Databricks",
                 "icon": {
-                    "dark": "resources/dark/databricks-run-icon.svg",
-                    "light": "resources/light/databricks-run-icon.svg"
+                    "dark": "resources/dark/databricks-debug-icon.svg",
+                    "light": "resources/light/databricks-debug-icon.svg"
                 }
             },
             {
@@ -1715,6 +1715,18 @@
                     "when": "databricks.context.isActiveFileInActiveWorkspace && (databricks.context.showRunAsWorkflow || resourceExtname == .ipynb) && (!databricks.context.host.fixedCompute || !databricks.context.host.givenPython)"
                 }
             ],
+            "editor/title/run": [
+                {
+                    "command": "databricks.run.dbconnect.run",
+                    "group": "databricks@1",
+                    "when": "databricks.context.activated && databricks.context.connected && databricks.context.isActiveFileInActiveWorkspace && resourceLangId == python && !databricks.context.host.givenPython"
+                },
+                {
+                    "command": "databricks.run.dbconnect.debug",
+                    "group": "databricks@2",
+                    "when": "databricks.context.activated && databricks.context.connected && databricks.context.isActiveFileInActiveWorkspace && resourceLangId == python && !databricks.context.host.givenPython"
+                }
+            ],
             "explorer/context": [
                 {
                     "submenu": "databricks.run",
@@ -1949,7 +1961,7 @@
                     {
                         "id": "python-with-project",
                         "title": "Run Python and notebooks on Databricks",
-                        "description": "Databricks Connect runs your Python files and notebook cells on serverless compute or your cluster, and you debug them in VS Code. Set up Python environment installs the Databricks Connect version that matches your compute. Then run a file with Run on Databricks > Run current file with Databricks Connect.\n[Databricks Connect](https://docs.databricks.com/dev-tools/vscode-ext/databricks-connect) explains the details.\n[Set up Python environment](command:databricks.environment.setup)",
+                        "description": "Databricks Connect runs your Python files and notebook cells on serverless compute or your cluster, and you debug them in VS Code. Set up Python environment installs the Databricks Connect version that matches your compute. Then run a file with Run on Databricks > Run current file with Databricks Connect. Pick it once in the editor's Run button instead, and the button runs it in one click from then on.\n[Databricks Connect](https://docs.databricks.com/dev-tools/vscode-ext/databricks-connect) explains the details.\n[Set up Python environment](command:databricks.environment.setup)",
                         "when": "databricks.context.project",
                         "completionEvents": [
                             "onCommand:databricks.run.dbconnect.run",
@@ -2316,6 +2328,7 @@
         ]
     },
     "activationEvents": [
+        "onDebugDynamicConfigurations:databricks",
         "onDebugResolve:databricks",
         "onDebugResolve:databricks-workflow",
         "onDebugResolve:debugpy",

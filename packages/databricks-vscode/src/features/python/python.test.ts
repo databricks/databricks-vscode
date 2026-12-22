@@ -883,6 +883,51 @@ describe("python feature", () => {
             expect(JSON.stringify(resolved["env"])).not.toContain("dapi-default");
         });
 
+        it("offers F5's Databricks Connect: Current File, runs it on the gate's interpreter, and asks to sign in while signed out (RUN-06)", async () => {
+            const { s, fakePython, venv } = await legacy();
+            s.packages.push({ name: "databricks-connect", version: "17.3.1" });
+            fakePython.select(venv);
+            await s.rowsWhenSettled();
+            const [dynamic] = vscode.dynamicDebugConfigurationProviders.get("databricks") as {
+                provideDebugConfigurations(folder: unknown): Record<string, unknown>[];
+            }[];
+            const folder = { uri: Uri.file(s.root), name: "project", index: 0 };
+            const [configuration] = dynamic!.provideDebugConfigurations(folder);
+            expect(configuration).toMatchObject({
+                type: "debugpy",
+                name: "Databricks Connect: Current File",
+                databricks: true,
+                program: "${file}",
+                cwd: s.root,
+            });
+            expect(configuration).not.toHaveProperty("python");
+
+            // F5 resolves it through the run gate, which pins the interpreter it checked.
+            const [provider] = vscode.debugConfigurationProviders.get("debugpy") as {
+                resolveDebugConfiguration(
+                    f: unknown,
+                    c: Record<string, unknown>,
+                ): Promise<Record<string, unknown> | undefined>;
+            }[];
+            expect(
+                await provider!.resolveDebugConfiguration(folder, { ...configuration }),
+            ).toMatchObject({ python: venv.path });
+            expect(vscode.errors).toEqual([]);
+
+            // Still offered signed out, as VS Code may ask for the one it kept before the sign-in is
+            // back; launching it stops, and says to sign in.
+            await s.kernel.connection.signOut();
+            expect(dynamic!.provideDebugConfigurations(folder)).toEqual([configuration]);
+            expect(
+                await provider!.resolveDebugConfiguration(folder, { ...configuration }),
+            ).toBeUndefined();
+            await vi.waitFor(() =>
+                expect(vscode.errors.map((e) => e.message)).toEqual([
+                    "Sign in to Databricks first.",
+                ]),
+            );
+        });
+
         it.each([
             ["the target's saved cluster", false],
             ["the bundle's cluster_id", true],

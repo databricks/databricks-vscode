@@ -152,8 +152,29 @@ export class DbConnectRunner implements Disposable {
         return started;
     }
 
-    /** The gate, the file and the interpreter, shared by run and debug so both use the same interpreter. */
-    private async preflight(file: string | undefined): Promise<string | undefined> {
+    /**
+     * The interpreter for a `databricks: true` debug session that names
+     * none (RUN-06), such as F5's "Databricks Connect: Current File" or a
+     * `launch.json` configuration: `debug`'s gate, so an environment that
+     * isn't ready offers the setup instead of failing in the session, and
+     * then its env file. Undefined stops the launch: the setup has said
+     * why. The file needs no check: VS Code substitutes `${file}` itself,
+     * and says so when no editor is open.
+     */
+    async launchInterpreter(): Promise<string | undefined> {
+        this.deps.requireExtension(PYTHON, "Debugging a file with Databricks Connect");
+        const executable = await this.preflight(undefined, { needsFile: false });
+        if (executable !== undefined) {
+            await this.deps.writeEnvFile();
+        }
+        return executable;
+    }
+
+    /** The gate, the file and the interpreter, shared by run, debug and launches so all use the same interpreter. */
+    private async preflight(
+        file: string | undefined,
+        { needsFile }: { needsFile: boolean } = { needsFile: true },
+    ): Promise<string | undefined> {
         let readiness = await this.deps.readiness();
         let setupRan = false;
         if (!canRun(readiness)) {
@@ -164,7 +185,7 @@ export class DbConnectRunner implements Disposable {
                 return undefined;
             }
         }
-        if (file === undefined) {
+        if (needsFile && file === undefined) {
             throw new UserFacingError("NO_FILE", "Open a file to run on Databricks");
         }
         const executable = await this.deps.executable();

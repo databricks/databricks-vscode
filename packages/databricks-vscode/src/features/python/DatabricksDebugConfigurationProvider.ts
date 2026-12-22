@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { DebugConfiguration, DebugConfigurationProvider, WorkspaceFolder } from "vscode";
 
 /** A `python` or `debugpy` launch configuration, with the attribute we contribute. */
@@ -10,6 +11,8 @@ export interface DatabricksPythonDebugConfiguration extends DebugConfiguration {
     console?: "integratedTerminal" | "externalTerminal" | "internalConsole";
     /** The interpreter debugpy runs. */
     python?: string;
+    /** The working directory. */
+    cwd?: string;
 }
 
 export interface DebugConfigurationDeps {
@@ -17,6 +20,13 @@ export interface DebugConfigurationDeps {
     readonly bootstrapPath: string;
     /** The project's Databricks variables, as the env file has them; undefined without a session or a connection. */
     variables(): Promise<Record<string, string> | undefined>;
+    /**
+     * The run gate, for a `databricks: true` session that names no
+     * interpreter: the interpreter to pin, or stop, the gate having said why.
+     * Undefined without a project session whose Python the extension
+     * manages, which leaves the session as it is.
+     */
+    gate?(): Promise<{ readonly python: string } | { readonly stop: true } | undefined>;
 }
 
 /** The ms-python test runner's sessions, as the old provider recognised them. */
@@ -44,6 +54,29 @@ function isTest(configuration: DebugConfiguration): boolean {
 export class DatabricksDebugConfigurationProvider implements DebugConfigurationProvider {
     constructor(private readonly deps: DebugConfigurationDeps) {}
 
+    /**
+     * Before variables are substituted: a `databricks: true` session that
+     * names no `python`, as F5 on "Databricks Connect: Current File" or a
+     * `launch.json` configuration starts, goes through the gate "Debug
+     * current file with Databricks Connect" does (RUN-05), and runs on the
+     * interpreter it checked. Undefined stops the launch, as VS Code reads it.
+     * That command's own session names the interpreter its gate checked, as
+     * does a configuration that picks one, and neither goes through it again.
+     */
+    async resolveDebugConfiguration(
+        _folder: WorkspaceFolder | undefined,
+        configuration: DatabricksPythonDebugConfiguration,
+    ): Promise<DatabricksPythonDebugConfiguration | undefined> {
+        if (configuration.databricks !== true || configuration.python !== undefined) {
+            return configuration;
+        }
+        const gate = await this.deps.gate?.();
+        if (gate === undefined) {
+            return configuration;
+        }
+        return "stop" in gate ? undefined : { ...configuration, python: gate.python };
+    }
+
     async resolveDebugConfigurationWithSubstitutedVariables(
         _folder: WorkspaceFolder | undefined,
         configuration: DatabricksPythonDebugConfiguration,
@@ -62,5 +95,62 @@ export class DatabricksDebugConfigurationProvider implements DebugConfigurationP
         }
         configuration.env = { ...(await this.deps.variables()), ...configuration.env };
         return configuration;
+    }
+}
+
+/** What F5's list of configurations calls the active file's Databricks Connect session (RUN-06). */
+export const CURRENT_FILE_CONFIGURATION = "Databricks Connect: Current File";
+
+/** Whether `child` is `parent` or inside it. */
+function isWithin(parent: string, child: string): boolean {
+    const relative = path.relative(parent, child);
+    return (
+        relative === "" ||
+        (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+    );
+}
+
+/**
+ * "Databricks Connect: Current File", one of the dynamic configurations F5
+ * lists under "Databricks...", so F5 and Ctrl+F5 debug and run the active
+ * file with Databricks Connect without a `launch.json` (RUN-06). VS Code keeps
+ * the one picked, and from then on F5 alone starts it. It is a `debugpy`
+ * session with `databricks: true`, which `DatabricksDebugConfigurationProvider`
+ * gates and runs through the bootstrap.
+ *
+ * It is registered for this extension's own `databricks` debug type: VS Code
+ * asks one dynamic provider per type, and for `debugpy` that is the Python
+ * Debugger's, with its own configurations. VS Code keeps a pick under the
+ * provider's type, not the configuration's, and asks the provider for it
+ * again after a reload: the `onDebugDynamicConfigurations:databricks`
+ * activation event tells it whose it is before the extension is active.
+ *
+ * It is offered for the workspace folder of a project whose Python the
+ * extension manages, signed in or not, so the pick is still there when VS
+ * Code asks before the sign-in is back; signed out, the gate asks to sign
+ * in. `root()` is undefined without such a project, as in a session window.
+ * The user settings' configurations (no folder) don't list it twice.
+ */
+export class CurrentFileConfigurationProvider implements DebugConfigurationProvider {
+    constructor(private readonly root: () => string | undefined) {}
+
+    provideDebugConfigurations(
+        folder: WorkspaceFolder | undefined,
+    ): DatabricksPythonDebugConfiguration[] {
+        const root = this.root();
+        if (root === undefined || folder === undefined || !isWithin(folder.uri.fsPath, root)) {
+            return [];
+        }
+        return [
+            {
+                type: "debugpy",
+                request: "launch",
+                name: CURRENT_FILE_CONFIGURATION,
+                databricks: true,
+                program: "${file}",
+                console: "integratedTerminal",
+                cwd: root,
+            },
+        ];
     }
 }

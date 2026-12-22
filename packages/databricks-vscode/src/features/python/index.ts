@@ -4,6 +4,7 @@ import { CatalogsClient } from "@databricks/sdk-uc-catalogs/v1";
 import {
     commands,
     debug,
+    DebugConfigurationProviderTriggerKind,
     env,
     ProgressLocation,
     Uri,
@@ -19,15 +20,19 @@ import {
     SELECT_SERVERLESS_VERSION,
 } from "../../kernel/compute/commands";
 import { calls, type Connection } from "../../kernel/connection";
+import { SIGN_IN } from "../../kernel/connection/commands";
 import { JUPYTER, PYTHON } from "../../kernel/extensionDependencies";
 import type { Feature, FeatureContext, ProjectSession } from "../../kernel/feature";
-import { errorMessage, UserFacingError } from "../../platform/errors";
+import { errorMessage, isCancellation, UserFacingError } from "../../platform/errors";
 import { disposeAll, Emitter } from "../../platform/event";
 import type { ExtensionDependencies } from "../../platform/extensions";
 import { resolveSystemVariables, setting } from "../../platform/settings";
 import { detectShellKind } from "../../platform/shell";
 import { Autocomplete, BUILTINS_STUB } from "./autocomplete/Autocomplete";
-import { DatabricksDebugConfigurationProvider } from "./DatabricksDebugConfigurationProvider";
+import {
+    CurrentFileConfigurationProvider,
+    DatabricksDebugConfigurationProvider,
+} from "./DatabricksDebugConfigurationProvider";
 import { DbConnectRunner } from "./DbConnectRunner";
 import { EnvFileWriter } from "./EnvFile";
 import { LocalInterpreter } from "./LocalInterpreter";
@@ -1086,18 +1091,62 @@ export const python: Feature = {
             { scope: "project" },
         );
 
-        // `databricks: true` sessions and ms-python's test sessions get the project's Databricks variables (RUN-06).
+        // `databricks: true` sessions and ms-python's test sessions get the project's Databricks variables (RUN-06);
+        // a `databricks: true` one that names no interpreter goes through the run gate first.
         const debugConfiguration = new DatabricksDebugConfigurationProvider({
             bootstrapPath: kernel.extension.asAbsolutePath(
                 path.join("resources", "python", "dbconnect-bootstrap.py"),
             ),
             variables: async () => current?.envFile.variables(),
+            gate: async () => {
+                const session = current;
+                if (session === undefined) {
+                    return undefined;
+                }
+                try {
+                    // As the Debug command's enablement does: without a connection the run can't connect.
+                    if (kernel.connection.connection === undefined) {
+                        throw new UserFacingError("NOT_CONNECTED", "Sign in to Databricks first.", {
+                            actions: [
+                                {
+                                    title: "Sign in",
+                                    run: () => ctx.commands.execute(SIGN_IN, undefined),
+                                },
+                            ],
+                        });
+                    }
+                    const python = await session.runner.launchInterpreter();
+                    return python === undefined ? { stop: true } : { python };
+                } catch (e) {
+                    // A debug provider runs outside a command: its errors are ours to show.
+                    if (!isCancellation(e)) {
+                        void ctx.commands.showError(
+                            e instanceof UserFacingError
+                                ? e
+                                : new UserFacingError("DBCONNECT_LAUNCH_FAILED", errorMessage(e), {
+                                      cause: e,
+                                  }),
+                        );
+                    }
+                    return { stop: true };
+                }
+            },
         });
         for (const type of ["python", "debugpy"]) {
             ctx.subscriptions.push(
                 debug.registerDebugConfigurationProvider(type, debugConfiguration),
             );
         }
+        // F5's "Databricks Connect: Current File" (RUN-06). Offered signed out too: VS Code asks
+        // for the configuration it kept once the window opens, before the sign-in may be back,
+        // and the gate then asks to sign in.
+        ctx.subscriptions.push(
+            debug.registerDebugConfigurationProvider(
+                "databricks",
+                new CurrentFileConfigurationProvider(() => current?.root),
+                DebugConfigurationProviderTriggerKind.Dynamic,
+            ),
+        );
     },
 
     async start(ctx) {
