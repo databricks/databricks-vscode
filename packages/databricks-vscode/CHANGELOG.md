@@ -1,3 +1,11 @@
+# Unreleased
+
+## packages/databricks-vscode
+
+### Fixed
+
+- A notebook run with Databricks Connect on Python 3.14 starts its `spark` session again. The notebook startup script couldn't read its settings on 3.14.
+
 # Release: v3.4.1
 
 ## packages/databricks-vscode
