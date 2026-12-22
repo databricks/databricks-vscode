@@ -23,7 +23,14 @@ else
     echo "checking sum2"
     grep "databricks_cli_${CLI_VERSION}_${CLI_ARCH}.zip" "databricks_cli_${CLI_VERSION}_SHA256SUMS" | shasum -a 256 -c -
 fi
-unzip databricks_*_$CLI_ARCH.zip
+if command -v unzip &>/dev/null; then
+    unzip databricks_*_$CLI_ARCH.zip
+elif command -v powershell.exe &>/dev/null; then
+    powershell.exe -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath databricks_cli_${CLI_VERSION}_${CLI_ARCH}.zip -DestinationPath . -Force"
+else
+    echo "Need unzip or powershell.exe to extract databricks_cli_${CLI_VERSION}_${CLI_ARCH}.zip" >&2
+    exit 1
+fi
 rm databricks_*_$CLI_ARCH.zip
 rm databricks_*_SHA256SUMS
 ls
