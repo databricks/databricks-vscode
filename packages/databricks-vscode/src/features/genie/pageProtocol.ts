@@ -161,6 +161,11 @@ export interface PageView {
     readonly busy: boolean;
     readonly context: EditorContext | null;
     readonly items: readonly Item[];
+    /**
+     * The conversation has nothing in it yet, and Genie is ready and no history is loading: the page shows its empty
+     * state in place of the conversation.
+     */
+    readonly empty: boolean;
 }
 
 /** What the extension sends the page. */

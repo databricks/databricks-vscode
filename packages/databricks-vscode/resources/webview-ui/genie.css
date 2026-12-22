@@ -101,29 +101,31 @@ header {
     border-radius: var(--genie-radius-m);
 }
 
+/* The text area draws no frame of its own: the input box around it is the one box, as Copilot's. */
 textarea {
     font-family: inherit;
     font-size: inherit;
     color: var(--vscode-input-foreground);
-    background: var(--vscode-input-background);
-    border: var(--genie-stroke) solid var(--vscode-input-border, transparent);
-    border-radius: var(--genie-radius-s);
-}
-
-textarea {
+    background: transparent;
+    border: none;
     width: 100%;
     box-sizing: border-box;
-    padding: 4px 2px;
+    padding: 0;
     resize: none;
     overflow-y: auto;
     line-height: 1.5;
     min-height: 1.5em;
-    max-height: calc(8 * 1.5em + 8px);
+    max-height: calc(8 * 1.5em);
 }
 
 textarea::placeholder {
     color: var(--vscode-input-placeholderForeground);
     opacity: 1;
+}
+
+/* The focus shows on the input box, which takes the focus colour; the text area has no outline of its own. */
+textarea:focus-visible {
+    outline: none;
 }
 
 :focus-visible {
@@ -236,7 +238,8 @@ a {
     flex-direction: column;
     gap: 12px;
     min-height: 0;
-    padding: 0 4px 0 2px;
+    /* The last message keeps a little more room above the input than the space between messages. */
+    padding: 0 4px 16px 2px;
 }
 
 .msg {
@@ -448,7 +451,8 @@ details.step > pre {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 0 2px;
+    /* The spinner keeps clear of the input box's border. */
+    margin: 0 2px 8px;
     color: var(--vscode-descriptionForeground);
     font-size: 12px;
 }
@@ -628,21 +632,28 @@ button.file-link.file-name:hover {
     white-space: nowrap;
 }
 
-/* The input box: one rounded container, with the context on top, the text in the middle and the toolbar below. */
+/*
+ * The input box: one rounded container with its border, and the text area inside it has none. The context on top, the
+ * text in the middle and the toolbar below. A high contrast theme gives it its contrast border.
+ */
 .input-box {
     display: flex;
     flex-direction: column;
     gap: 2px;
     box-sizing: border-box;
-    padding: 6px 6px 4px 8px;
+    padding: 10px 6px 4px 10px;
     background: var(--vscode-input-background);
     border: var(--genie-stroke) solid
-        var(--vscode-input-border, var(--vscode-chat-requestBorder, transparent));
+        var(--vscode-contrastBorder, var(--vscode-input-border, transparent));
     border-radius: var(--genie-radius-l);
 }
 
+/*
+ * While anything in the box has the focus, the box takes the focus colour, as Copilot's input does. A high contrast
+ * theme has no focus colour that shows on its background, so it has its active border instead.
+ */
 .input-box:focus-within {
-    border-color: var(--vscode-focusBorder);
+    border-color: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
 }
 
 .attachments {
@@ -680,11 +691,13 @@ button.file-link.file-name:hover {
     text-overflow: ellipsis;
 }
 
+/* As in Copilot's box: room between the text and the picker and send row. */
 .input-toolbar {
     display: flex;
     align-items: center;
     gap: 2px;
     min-width: 0;
+    margin-top: 12px;
 }
 
 /* The status line under the box: the profile (its host and default workspace are the tooltip), and the model. */
@@ -693,7 +706,9 @@ button.file-link.file-name:hover {
     flex-wrap: wrap;
     align-items: center;
     gap: 0;
-    padding: 0 2px;
+    /* Room under the box, and lined up with the text inside it, as Copilot's line under its input. */
+    margin-top: 6px;
+    padding: 0 4px 0 8px;
     color: var(--vscode-descriptionForeground);
     font-size: var(--genie-font-size-small);
 }
@@ -712,6 +727,49 @@ button.file-link.file-name:hover {
 .quiet + .quiet::before {
     content: "·";
     margin: 0 6px;
+}
+
+/*
+ * The empty conversation: the mark, the title and one line, centred where the conversation goes. The mark is white in
+ * a dark theme and black in a light one, as the view's icon; VS Code sets the body's class for the theme.
+ */
+.empty {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 12px;
+    text-align: center;
+}
+
+.empty-mark {
+    display: none;
+    width: 36px;
+    height: 36px;
+    margin-bottom: 6px;
+}
+
+body.vscode-dark .for-dark,
+body.vscode-high-contrast .for-dark,
+body.vscode-light .for-light,
+body.vscode-high-contrast-light .for-light {
+    display: block;
+}
+
+.empty-title {
+    margin: 0;
+    color: var(--vscode-foreground);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.empty-line {
+    margin: 0;
+    color: var(--vscode-descriptionForeground);
 }
 
 /* The permission picker: a popup above its button, as VS Code's action widget. */

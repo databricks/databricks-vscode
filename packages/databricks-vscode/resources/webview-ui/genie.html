@@ -52,6 +52,15 @@
                 aria-label="Conversation"
                 hidden
             ></section>
+            <!-- The empty state is beside the timeline, not in it: plain text, which the log doesn't announce. -->
+            <div id="empty" class="empty" hidden>
+                <img id="empty-mark-light" class="empty-mark for-light" alt="" />
+                <img id="empty-mark-dark" class="empty-mark for-dark" alt="" />
+                <h2 id="empty-title" class="empty-title">Genie Code</h2>
+                <p class="empty-line">
+                    Ask Genie to explain, fix or change the code in this folder.
+                </p>
+            </div>
             <p id="announce" class="sr-only" role="status"></p>
             <form id="composer" hidden>
                 <p id="status" class="progress" hidden>

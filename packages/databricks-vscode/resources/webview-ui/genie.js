@@ -9,6 +9,11 @@
     const isEditor = window.GENIE_SURFACE === "editor";
     const $ = (id) => document.getElementById(id);
     const post = (message) => vscode.postMessage(message);
+    // The empty state's mark: the extension gives the page both marks, and the theme's class picks one (genie.css).
+    if (window.GENIE_MARKS !== undefined) {
+        $("empty-mark-light").src = window.GENIE_MARKS.light;
+        $("empty-mark-dark").src = window.GENIE_MARKS.dark;
+    }
 
     const state = {
         view: undefined,
@@ -32,6 +37,8 @@
         shut: new Set(),
         context: null,
         contextDismissed: false,
+        /** Whether the timeline shows its end: it then keeps to it as messages grow and the area changes size. */
+        atEnd: true,
     };
 
     /** The popup list open now: its anchor, its options, what picking one does, and the option with the focus. */
@@ -376,8 +383,13 @@
             return;
         }
         const focused = node.contains(document.activeElement);
+        const timeline = $("timeline");
+        const follow = isAtBottom(timeline);
         const built = build(item);
         node.replaceWith(built);
+        if (follow) {
+            timeline.scrollTop = timeline.scrollHeight;
+        }
         state.nodes.set(item.id, built);
         state.keys.set(item.id, key);
         if (focused) {
@@ -402,6 +414,11 @@
         if (atBottom) {
             timeline.scrollTop = timeline.scrollHeight;
         }
+    }
+
+    function scrollToEnd() {
+        const timeline = $("timeline");
+        timeline.scrollTop = timeline.scrollHeight;
     }
 
     function isAtBottom(timeline) {
@@ -1167,12 +1184,22 @@
 
     setInterval(updateStatus, 1000);
 
+    /**
+     * The conversation area is the timeline, or the empty state while the conversation has nothing in it. Neither is
+     * shown until Genie is ready: the setup is shown then. The timeline is shown before its items are placed, since a
+     * hidden timeline has no height to scroll to the end.
+     */
+    function showConversation(ready, empty) {
+        $("empty").hidden = !(ready && empty);
+        $("timeline").hidden = !ready || empty;
+    }
+
     function renderView(view) {
         state.view = view;
         const ready = view.setup.kind === "ready";
         $("header").hidden = !ready;
-        $("timeline").hidden = !ready;
         $("composer").hidden = !ready;
+        showConversation(ready, view.empty);
         renderSetup(view.setup);
         if (ready) {
             $("input").maxLength = view.messageLimit;
@@ -1204,6 +1231,8 @@
                 break;
             case "item":
                 if (state.view !== undefined && state.view.setup.kind === "ready") {
+                    // An item is in the conversation now, so the empty state goes.
+                    showConversation(true, false);
                     renderItem(message.item);
                 }
                 break;
@@ -1232,6 +1261,9 @@
         }
         const withContext = state.context !== null && !state.contextDismissed;
         state.sending.push(text);
+        // Sending is reading on from the end: the timeline goes there, whatever was scrolled to before.
+        state.atEnd = true;
+        scrollToEnd();
         post({ type: "send", text, withContext });
     });
     $("input").addEventListener("input", updateInput);
@@ -1300,6 +1332,16 @@
         }
     });
     window.addEventListener("resize", () => closeMenu(false));
+    // The user's own scrolling says whether to keep to the end. When the area changes size (the progress line shows
+    // or goes, the input grows) while the end is in view, the timeline stays there.
+    $("timeline").addEventListener("scroll", () => {
+        state.atEnd = isAtBottom($("timeline"));
+    });
+    new ResizeObserver(() => {
+        if (state.atEnd) {
+            scrollToEnd();
+        }
+    }).observe($("timeline"));
     $("use-profiles").addEventListener("click", () => post({ type: "useWindowProfiles" }));
     $("new").addEventListener("click", () => post({ type: "newConversation" }));
     $("history").addEventListener("click", () => post({ type: "history" }));

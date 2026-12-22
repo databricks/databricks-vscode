@@ -14,13 +14,21 @@ export interface GeniePageAssets {
     readonly profileBanner: string;
     readonly script: string;
     readonly codiconCss: string;
+    /** The Databricks mark the view container shows, for a light theme (black) and a dark one (white). */
+    readonly markLight: string;
+    readonly markDark: string;
 }
 
-/** The folders a Genie page may load files from: its own, and the codicons. */
+/**
+ * The folders a Genie page may load files from: its own, the codicons, and the `light` and `dark` folders of
+ * `resources`, which hold the Databricks marks of the view's icon.
+ */
 export function geniePageRoots(extensionPath: string): Uri[] {
     return [
         Uri.file(path.join(extensionPath, "resources", "webview-ui")),
         Uri.file(codiconDirectory(extensionPath)),
+        Uri.file(path.join(extensionPath, "resources", "light")),
+        Uri.file(path.join(extensionPath, "resources", "dark")),
     ];
 }
 
@@ -51,11 +59,13 @@ export async function loadGeniePage(extensionPath: string): Promise<GeniePageAss
         profileBanner,
         script,
         codiconCss: path.join(codiconDirectory(extensionPath), "codicon.css"),
+        markLight: path.join(extensionPath, "resources", "light", "logo.svg"),
+        markDark: path.join(extensionPath, "resources", "dark", "logo.svg"),
     };
 }
 
 /**
- * The page for a surface: its stylesheets are the surface's URIs, so this
+ * The page for a surface: its stylesheets and marks are the surface's URIs, so this
  * waits until the surface can make them (a view, once it's resolved).
  */
 export function geniePage(
@@ -64,7 +74,9 @@ export function geniePage(
     uriOf: (uri: Uri) => string | undefined,
 ): WebviewPage | undefined {
     const codicons = uriOf(Uri.file(assets.codiconCss));
-    if (codicons === undefined) {
+    const markLight = uriOf(Uri.file(assets.markLight));
+    const markDark = uriOf(Uri.file(assets.markDark));
+    if (codicons === undefined || markLight === undefined || markDark === undefined) {
         return undefined;
     }
     return {
@@ -72,6 +84,9 @@ export function geniePage(
         links: [codicons],
         styles: [assets.css],
         scripts: [assets.fileLinks, assets.profileBanner, assets.script],
-        globals: { GENIE_SURFACE: surface },
+        globals: {
+            GENIE_SURFACE: surface,
+            GENIE_MARKS: { light: markLight, dark: markDark },
+        },
     };
 }

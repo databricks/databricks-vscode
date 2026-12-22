@@ -115,6 +115,8 @@ function setUp(
         gate?: Promise<unknown>;
         /** What each file's undo reports: VS Code's applied edit, or not. */
         undoResult?: "undone" | "failed" | "unsaved";
+        /** Answers the conversations list; by default, the first conversation. */
+        pick?: GenieEnvironment["pickThread"];
     } = {},
 ) {
     const profiles = fakeGenieProfiles(options.genie ?? { access: "dev", default: "dev" });
@@ -201,7 +203,7 @@ function setUp(
             return files.map(() => options.undoResult ?? ("undone" as const));
         },
         copy: async () => undefined,
-        pickThread: async (threads) => threads[0]?.id,
+        pickThread: options.pick ?? (async (threads) => threads[0]?.id),
         notify: (message) => notices.push(message),
         telemetry: {
             turn: (p) => turns.push(p),
@@ -1049,7 +1051,102 @@ describe("GenieChat profile banner", () => {
     });
 });
 
+/** The view the page was sent last, from what the surface posted. */
+function lastView(posted: readonly PageOut[]) {
+    return posted.flatMap((m) => (m.type === "view" ? [m.view] : [])).at(-1);
+}
+
+/** Genie's answers for a folder with one finished conversation in it, which a history load opens. */
+const ONE_CONVERSATION: Record<string, unknown> = {
+    "thread/list": { data: [{ id: "old", preview: "earlier", cwd: "/work" }] },
+    "thread/resume": {
+        thread: { id: "old" },
+        sandbox: "read-only",
+        approvalPolicy: "on-request",
+        approvalsReviewer: "user",
+    },
+    "thread/turns/list": {
+        data: [
+            {
+                id: "tu-old",
+                status: "completed",
+                items: [
+                    { type: "userMessage", id: "u", content: [{ type: "text", text: "hi" }] },
+                    { type: "agentMessage", id: "a", text: "hello" },
+                ],
+            },
+        ],
+    },
+};
+
 describe("GenieChat conversation", () => {
+    it("shows the empty state once Genie is ready, until a message is sent", async () => {
+        const { chat } = setUp();
+        const page = fakeSurface();
+        chat.attach(page.surface);
+        page.send({ type: "ready" });
+        await settle();
+        expect(chat.view().empty).toBe(true);
+        expect(lastView(page.posted)?.empty).toBe(true);
+        page.send({ type: "send", text: "hi", withContext: false });
+        await settle();
+        expect(chat.view().items.at(0)).toMatchObject({ kind: "user", text: "hi" });
+        expect(chat.view().empty).toBe(false);
+        expect(lastView(page.posted)?.empty).toBe(false);
+        chat.dispose();
+    });
+
+    it("doesn't show the empty state while Genie is set up", async () => {
+        const { chat } = setUp({ detect: { status: "notInstalled" } });
+        const page = fakeSurface();
+        chat.attach(page.surface);
+        page.send({ type: "ready" });
+        await settle();
+        expect(chat.view().setup.kind).toBe("notInstalled");
+        expect(chat.view().empty).toBe(false);
+        chat.dispose();
+    });
+
+    it("hides the empty state while a conversation opens, and shows it again when the list is dismissed", async () => {
+        let answer: (id: string | undefined) => void = () => undefined;
+        const { chat } = setUp({
+            answers: ONE_CONVERSATION,
+            pick: () =>
+                new Promise((resolve) => {
+                    answer = resolve;
+                }),
+        });
+        const page = fakeSurface();
+        chat.attach(page.surface);
+        page.send({ type: "ready" });
+        await settle();
+        page.send({ type: "history" });
+        await settle();
+        // The list is open: the conversation area is the timeline's, empty for now, with no empty state over it.
+        expect(lastView(page.posted)?.empty).toBe(false);
+        answer(undefined);
+        await settle();
+        expect(lastView(page.posted)?.empty).toBe(true);
+        chat.dispose();
+    });
+
+    it("clears the conversation for a new one, and shows the empty state then", async () => {
+        const { chat } = setUp({ answers: ONE_CONVERSATION });
+        const page = fakeSurface();
+        chat.attach(page.surface);
+        page.send({ type: "ready" });
+        await settle();
+        page.send({ type: "history" });
+        await settle();
+        expect(chat.view().items.length).toBeGreaterThan(0);
+        expect(chat.view().empty).toBe(false);
+        page.send({ type: "newConversation" });
+        await settle();
+        expect(chat.view().items).toEqual([]);
+        expect(lastView(page.posted)).toMatchObject({ items: [], empty: true });
+        chat.dispose();
+    });
+
     it("starts a thread with the saved mode, streams a reply, groups commands and shows the edit and the changed files", async () => {
         const { chat, server, turns, saved } = setUp({ saved: "readOnly" });
         const page = fakeSurface();

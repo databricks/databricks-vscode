@@ -690,10 +690,12 @@ export class GenieChat implements Disposable {
             return;
         }
         this.loadingHistory = true;
+        this.publishView();
         try {
             await this.loadConversation(session);
         } finally {
             this.loadingHistory = false;
+            this.publishView();
         }
     }
 
@@ -1231,6 +1233,10 @@ export class GenieChat implements Disposable {
             busy: this.busy,
             context: this.context,
             items: this.conversation.all,
+            empty:
+                this.setup.kind === "ready" &&
+                this.conversation.all.length === 0 &&
+                !this.loadingHistory,
         };
     }
 

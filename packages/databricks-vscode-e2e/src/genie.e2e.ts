@@ -14,6 +14,7 @@ import {
     permissionRow,
     pickPermission,
     sent,
+    waitForEmptyState,
     waitForPageElement,
     waitForPageText,
     type Sent,
@@ -45,7 +46,7 @@ const SCREENSHOTS =
  * the states whose look the theme changes most; the dark run takes them all.
  */
 const THEME = process.env.GENIE_THEME ?? "dark";
-const THEME_SCREENSHOTS = new Set(["setup", "approval-waiting", "changes", "picker"]);
+const THEME_SCREENSHOTS = new Set(["setup", "empty", "approval-waiting", "changes", "picker"]);
 
 function workspace(): string {
     const folder = process.env.WORKSPACE_PATH;
@@ -147,6 +148,8 @@ describe("Genie Code panel with the fake genie", function () {
                 (await $("#profile-item").getAttribute("title")) ?? "",
                 /fake-workspace\.example\.com/,
             );
+            // The conversation is empty once Genie is set up, and the empty state says what the panel is for.
+            await waitForEmptyState();
             await screenshot("ready");
         });
         // The access profile is written first, then the default workspace: both with the connection's profile.
@@ -176,6 +179,12 @@ describe("Genie Code panel with the fake genie", function () {
             await $("#input").setValue(PROMPT);
             await $("#send").click();
             await waitForPageText("Genie wants to edit 1 file");
+            // The first message took the empty state's place: it is not shown again while the conversation has items.
+            assert.equal(
+                await $("#empty").isDisplayed(),
+                false,
+                "the empty state stays after a message",
+            );
             await waitForPageText("Review in editor");
             await waitForPageText("Waiting for your approval");
             // The card names the file once: the title, and no sentence that repeats it.
@@ -223,7 +232,15 @@ describe("Genie Code panel with the fake genie", function () {
 
     it("lists the changed file, and Review shows it against the file before the turn", async () => {
         await openGenieView();
-        await inPage(() => waitForPageText("1 file changed"));
+        await inPage(async () => {
+            await waitForPageText("1 file changed");
+            // The reply ended while its end was in view, so the timeline still shows its end.
+            const end = await browser.execute(() => {
+                const timeline = document.getElementById("timeline")!;
+                return timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
+            });
+            assert.ok(end < 40, `the timeline is ${end}px short of its end after the reply`);
+        });
         await screenshot("changes");
         await inPage(async () => {
             await waitForPageElement("button[aria-label='Review calc.py']");
@@ -281,6 +298,9 @@ describe("Genie Code panel with the fake genie", function () {
         );
         await inPage(async () => {
             await waitForPageElement("#mode-button");
+            // A new conversation is empty again, and shows the empty state.
+            await waitForEmptyState();
+            await screenshot("empty");
             await pickPermission("Approve for me");
             await $("#input").setValue(PROMPT);
             await $("#send").click();

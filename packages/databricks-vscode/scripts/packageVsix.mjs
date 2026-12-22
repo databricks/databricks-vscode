@@ -81,6 +81,9 @@ const REQUIRED = [
     "resources/python/notebook.workflow-wrapper.py",
     "resources/webview-ui/uc-detail.html",
     "resources/webview-ui/job.html",
+    // The Genie Code page's empty state shows the Databricks marks, in the view's icon (features/genie/page.ts).
+    "resources/light/logo.svg",
+    "resources/dark/logo.svg",
 ];
 // Entries of its own it must not have; the dependencies ship as published.
 const FORBIDDEN = [

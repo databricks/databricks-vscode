@@ -65,6 +65,19 @@ export async function waitForPageElement(selector: string): Promise<void> {
     );
 }
 
+/**
+ * Waits for the empty state a conversation with nothing in it shows, and checks its title. The state is plain text, not
+ * a live region. Runs inside the page.
+ */
+export async function waitForEmptyState(): Promise<void> {
+    await waitUntilSeen(
+        async () => $("#empty").isDisplayed(),
+        { timeout: 30_000, interval: 300, timeoutMsg: "The page doesn't show the empty state" },
+        () => "",
+    );
+    assert.equal(await $("#empty-title").getText(), "Genie Code");
+}
+
 /** Runs `action` inside the page. */
 export async function inPage<T>(action: () => Promise<T>): Promise<T> {
     const page = await genieWebview();
