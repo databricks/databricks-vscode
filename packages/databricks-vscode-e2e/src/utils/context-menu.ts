@@ -18,7 +18,7 @@ async function shownContextMenu(): Promise<WebdriverIO.Element | undefined> {
 }
 
 /** Closes the menu on screen, if any: an open menu covers the page and intercepts clicks. */
-export async function closeShownContextMenu(): Promise<void> {
+async function closeShownContextMenu(): Promise<void> {
     if ((await shownContextMenu()) === undefined) {
         return;
     }
@@ -30,9 +30,7 @@ export async function closeShownContextMenu(): Promise<void> {
 }
 
 /** Waits for a context menu to show, and returns it, or undefined after `timeout` ms. */
-export async function waitForShownContextMenu(
-    timeout = 5_000,
-): Promise<WebdriverIO.Element | undefined> {
+async function waitForShownContextMenu(timeout = 5_000): Promise<WebdriverIO.Element | undefined> {
     let menu: WebdriverIO.Element | undefined;
     await browser
         .waitUntil(
