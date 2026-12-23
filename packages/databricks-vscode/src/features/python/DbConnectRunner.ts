@@ -162,7 +162,9 @@ export class DbConnectRunner implements Disposable {
      * and says so when no editor is open.
      */
     async launchInterpreter(): Promise<string | undefined> {
+        // Before the gate, which may run the whole setup first.
         this.deps.requireExtension(PYTHON, "Debugging a file with Databricks Connect");
+        this.deps.requireExtension(DEBUGPY, "Debugging a file with Databricks Connect");
         const executable = await this.preflight(undefined, { needsFile: false });
         if (executable !== undefined) {
             await this.deps.writeEnvFile();

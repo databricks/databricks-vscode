@@ -11,6 +11,10 @@ export interface DatabricksPythonDebugConfiguration extends DebugConfiguration {
     console?: "integratedTerminal" | "externalTerminal" | "internalConsole";
     /** The interpreter debugpy runs. */
     python?: string;
+    /** The deprecated name of `python`, which debugpy reads when `python` is unset. */
+    pythonPath?: string;
+    /** A task VS Code runs before the session, after `resolveDebugConfiguration`. */
+    preLaunchTask?: string;
     /** The working directory. */
     cwd?: string;
 }
@@ -61,13 +65,21 @@ export class DatabricksDebugConfigurationProvider implements DebugConfigurationP
      * current file with Databricks Connect" does (RUN-05), and runs on the
      * interpreter it checked. Undefined stops the launch, as VS Code reads it.
      * That command's own session names the interpreter its gate checked, as
-     * does a configuration that picks one, and neither goes through it again.
+     * does a configuration that picks one (`python`, or the deprecated
+     * `pythonPath`), and neither goes through it again. Nor does one with a
+     * `preLaunchTask`: VS Code runs the task after this, and the task may be
+     * what makes the environment ready.
      */
     async resolveDebugConfiguration(
         _folder: WorkspaceFolder | undefined,
         configuration: DatabricksPythonDebugConfiguration,
     ): Promise<DatabricksPythonDebugConfiguration | undefined> {
-        if (configuration.databricks !== true || configuration.python !== undefined) {
+        if (
+            configuration.databricks !== true ||
+            configuration.python !== undefined ||
+            configuration.pythonPath !== undefined ||
+            configuration.preLaunchTask !== undefined
+        ) {
             return configuration;
         }
         const gate = await this.deps.gate?.();
@@ -128,16 +140,18 @@ function isWithin(parent: string, child: string): boolean {
  * It is offered for the workspace folder of a project whose Python the
  * extension manages, signed in or not, so the pick is still there when VS
  * Code asks before the sign-in is back; signed out, the gate asks to sign
- * in. `root()` is undefined without such a project, as in a session window.
+ * in. `root()` waits for project detection, as VS Code may ask before the
+ * project is found, and is undefined without such a project, as in a
+ * session window.
  * The user settings' configurations (no folder) don't list it twice.
  */
 export class CurrentFileConfigurationProvider implements DebugConfigurationProvider {
-    constructor(private readonly root: () => string | undefined) {}
+    constructor(private readonly root: () => Promise<string | undefined>) {}
 
-    provideDebugConfigurations(
+    async provideDebugConfigurations(
         folder: WorkspaceFolder | undefined,
-    ): DatabricksPythonDebugConfiguration[] {
-        const root = this.root();
+    ): Promise<DatabricksPythonDebugConfiguration[]> {
+        const root = await this.root();
         if (root === undefined || folder === undefined || !isWithin(folder.uri.fsPath, root)) {
             return [];
         }

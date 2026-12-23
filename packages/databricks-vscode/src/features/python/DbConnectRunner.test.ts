@@ -271,6 +271,14 @@ describe("DbConnectRunner", () => {
                 "No python executable found",
             );
         });
+
+        it("needs the Python Debugger extension, before the gate can run the setup", async () => {
+            const { r, log } = runner({ statuses: ["notReady"], missing: ["ms-python.debugpy"] });
+            await expect(r.launchInterpreter()).rejects.toThrow(
+                "Debugging a file with Databricks Connect needs ms-python.debugpy",
+            );
+            expect(log).toEqual([]);
+        });
     });
 
     describe("databricks-connect on the selected interpreter (uv)", () => {

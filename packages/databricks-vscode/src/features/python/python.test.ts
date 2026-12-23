@@ -889,10 +889,10 @@ describe("python feature", () => {
             fakePython.select(venv);
             await s.rowsWhenSettled();
             const [dynamic] = vscode.dynamicDebugConfigurationProviders.get("databricks") as {
-                provideDebugConfigurations(folder: unknown): Record<string, unknown>[];
+                provideDebugConfigurations(folder: unknown): Promise<Record<string, unknown>[]>;
             }[];
             const folder = { uri: Uri.file(s.root), name: "project", index: 0 };
-            const [configuration] = dynamic!.provideDebugConfigurations(folder);
+            const [configuration] = await dynamic!.provideDebugConfigurations(folder);
             expect(configuration).toMatchObject({
                 type: "debugpy",
                 name: "Databricks Connect: Current File",
@@ -914,10 +914,25 @@ describe("python feature", () => {
             ).toMatchObject({ python: venv.path });
             expect(vscode.errors).toEqual([]);
 
+            // Right after a reload the saved sign-in is still coming back: F5 waits for it.
+            let release!: () => void;
+            const held = new Promise<void>((resolve) => (release = resolve));
+            s.http.on("GET", SCIM_ME, async () => {
+                await held;
+                return { body: { userName: "me" } };
+            });
+            const reconnected = s.kernel.connection.reconnect();
+            await when(s.kernel.connection.state, (c) => c.status === "connecting");
+            const launched = provider!.resolveDebugConfiguration(folder, { ...configuration });
+            release();
+            await reconnected;
+            expect(await launched).toMatchObject({ python: venv.path });
+            expect(vscode.errors).toEqual([]);
+
             // Still offered signed out, as VS Code may ask for the one it kept before the sign-in is
             // back; launching it stops, and says to sign in.
             await s.kernel.connection.signOut();
-            expect(dynamic!.provideDebugConfigurations(folder)).toEqual([configuration]);
+            expect(await dynamic!.provideDebugConfigurations(folder)).toEqual([configuration]);
             expect(
                 await provider!.resolveDebugConfiguration(folder, { ...configuration }),
             ).toBeUndefined();

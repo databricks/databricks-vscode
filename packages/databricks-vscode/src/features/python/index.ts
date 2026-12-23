@@ -26,6 +26,7 @@ import type { Feature, FeatureContext, ProjectSession } from "../../kernel/featu
 import { errorMessage, isCancellation, UserFacingError } from "../../platform/errors";
 import { disposeAll, Emitter } from "../../platform/event";
 import type { ExtensionDependencies } from "../../platform/extensions";
+import { when } from "../../platform/reactive";
 import { resolveSystemVariables, setting } from "../../platform/settings";
 import { detectShellKind } from "../../platform/shell";
 import { Autocomplete, BUILTINS_STUB } from "./autocomplete/Autocomplete";
@@ -1105,7 +1106,12 @@ export const python: Feature = {
                 }
                 try {
                     // As the Debug command's enablement does: without a connection the run can't connect.
-                    if (kernel.connection.connection === undefined) {
+                    // Right after a reload, the saved sign-in may still be coming back: wait for it, as Run does.
+                    const connection = await when(
+                        kernel.connection.state,
+                        (s) => s.status !== "connecting",
+                    );
+                    if (connection.status !== "connected") {
                         throw new UserFacingError("NOT_CONNECTED", "Sign in to Databricks first.", {
                             actions: [
                                 {
@@ -1143,7 +1149,11 @@ export const python: Feature = {
         ctx.subscriptions.push(
             debug.registerDebugConfigurationProvider(
                 "databricks",
-                new CurrentFileConfigurationProvider(() => current?.root),
+                new CurrentFileConfigurationProvider(async () => {
+                    // VS Code may ask for the configuration it kept before the project is found.
+                    await kernel.project.settled();
+                    return current?.root;
+                }),
                 DebugConfigurationProviderTriggerKind.Dynamic,
             ),
         );

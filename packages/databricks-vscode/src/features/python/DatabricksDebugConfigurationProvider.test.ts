@@ -161,6 +161,25 @@ describe("the run gate, before variables are substituted (RUN-05, RUN-06)", () =
         expect(gate).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ["the deprecated pythonPath", { pythonPath: PYTHON }],
+        ["a preLaunchTask, which VS Code runs after this", { preLaunchTask: "make venv" }],
+    ])("doesn't gate a session with %s", async (_, extra) => {
+        const gate = vi.fn(async () => ({ stop: true as const }));
+        const configuration = {
+            type: "debugpy",
+            name: "x",
+            request: "launch",
+            databricks: true,
+            program: "${file}",
+            ...extra,
+        };
+        expect(
+            await gated(gate).resolveDebugConfiguration(undefined, { ...configuration }),
+        ).toEqual(configuration);
+        expect(gate).not.toHaveBeenCalled();
+    });
+
     it("leaves other sessions alone, and a databricks: true one as it is without a project session", async () => {
         const gate = vi.fn(async () => undefined);
         const other = {
@@ -184,10 +203,10 @@ describe("CurrentFileConfigurationProvider (RUN-06)", () => {
     const folder = (fsPath: string) =>
         ({ uri: { fsPath }, name: path.basename(fsPath), index: 0 }) as unknown as WorkspaceFolder;
 
-    it("offers a debugpy session of the active file with Databricks Connect, for the project's workspace folder", () => {
-        const provider = new CurrentFileConfigurationProvider(() => ROOT);
+    it("offers a debugpy session of the active file with Databricks Connect, for the project's workspace folder", async () => {
+        const provider = new CurrentFileConfigurationProvider(async () => ROOT);
         for (const f of [ROOT, path.dirname(ROOT)]) {
-            expect(provider.provideDebugConfigurations(folder(f))).toEqual([
+            expect(await provider.provideDebugConfigurations(folder(f))).toEqual([
                 {
                     type: "debugpy",
                     request: "launch",
@@ -201,16 +220,16 @@ describe("CurrentFileConfigurationProvider (RUN-06)", () => {
         }
     });
 
-    it("offers nothing without a project, for another folder, or for the user settings' configurations", () => {
+    it("offers nothing without a project, for another folder, or for the user settings' configurations", async () => {
         expect(
-            new CurrentFileConfigurationProvider(() => undefined).provideDebugConfigurations(
-                folder(ROOT),
-            ),
+            await new CurrentFileConfigurationProvider(
+                async () => undefined,
+            ).provideDebugConfigurations(folder(ROOT)),
         ).toEqual([]);
-        const provider = new CurrentFileConfigurationProvider(() => ROOT);
+        const provider = new CurrentFileConfigurationProvider(async () => ROOT);
         for (const other of [path.resolve("/work/other"), `${ROOT}-2`, path.join(ROOT, "src")]) {
-            expect(provider.provideDebugConfigurations(folder(other))).toEqual([]);
+            expect(await provider.provideDebugConfigurations(folder(other))).toEqual([]);
         }
-        expect(provider.provideDebugConfigurations(undefined)).toEqual([]);
+        expect(await provider.provideDebugConfigurations(undefined)).toEqual([]);
     });
 });

@@ -9,7 +9,7 @@
 
 ### Changed
 
-- A `launch.json` configuration with `"databricks": true` that names no `python` checks the project's Python environment first, as "Debug current file with Databricks Connect" does. When the environment isn't ready, you get the setup instead of an error from the run; when you're signed out, a Sign in button. It then runs on the interpreter that was checked. A configuration that names its `python` runs on it, as before.
+- A `launch.json` configuration with `"databricks": true` that names no `python` checks the project's Python environment first, as "Debug current file with Databricks Connect" does. When the environment isn't ready, you get the setup instead of an error from the run; when you're signed out, a Sign in button. It then runs on the interpreter that was checked. A configuration that names its `python` (or the older `pythonPath`), or has a `preLaunchTask`, runs as before, without the check.
 
 ### Fixed
 
