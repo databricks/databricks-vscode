@@ -49,7 +49,7 @@ export interface PythonEnvironmentInputs {
     setupMode(): PythonEnvironmentSetupMode;
     readonly onDidChangeSetupMode: Event<void>;
     /** What the external strategy checks the compute and the interpreter against. */
-    compute(): ChecklistCompute;
+    compute(signal: AbortSignal): Promise<ChecklistCompute>;
     readonly onDidChangeCompute: Event<void>;
     /** Whether the workspace has a catalog the user can read (the checklist's Unity Catalog row). */
     catalogs(signal: AbortSignal): Promise<CatalogProbe>;
@@ -203,7 +203,8 @@ export class PythonEnvironment implements Disposable {
             };
         }
         // The old checklist's rows, in its order: compute, Unity Catalog, interpreter, Databricks Connect, builtins.
-        const compute = inputs.compute();
+        const compute = await inputs.compute(signal);
+        signal.throwIfAborted();
         const interpreterCheck = checkPythonEnvironment(
             environment,
             interpreterCompute(compute),
