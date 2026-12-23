@@ -15,6 +15,7 @@ import types
 import unittest
 
 from init_script import RESOURCES, load_init_script
+from session_fakes import CONNECT_MODULE, SESSION_MODULE
 
 init_module = load_init_script()
 GOLDEN = os.path.join(
@@ -257,6 +258,110 @@ class DefaultComputeSetup(unittest.TestCase):
             self.module.__dict__["spark"].range(1)
         self.assertEqual(str(spark_use.exception), self.module.NO_COMPUTE_MESSAGE)
         self.assertIn("dbutils", self.module.__dict__)
+
+
+def fake_module(name, source=""):
+    module = types.ModuleType(name)
+    exec(source, module.__dict__)
+    return module
+
+
+def fake_connect_modules():
+    """Stand-ins with pyspark's session slots, for the kernel's session tests."""
+    from unittest import mock
+    session = fake_module("pyspark.sql.connect.session", SESSION_MODULE)
+    modules = {
+        "pyspark": fake_module("pyspark"),
+        "pyspark.sql": fake_module("pyspark.sql"),
+        "pyspark.sql.connect": fake_module("pyspark.sql.connect"),
+        "pyspark.sql.connect.session": session,
+    }
+    modules["pyspark.sql"].functions = fake_module("pyspark.sql.functions")
+    modules["pyspark.sql"].SparkSession = session.SparkSession
+    with mock.patch.dict(sys.modules, modules):
+        connect = fake_module("databricks.connect", CONNECT_MODULE)
+    runtime = fake_module("databricks.sdk.runtime")
+    runtime.dbutils = types.SimpleNamespace(
+        widgets=types.SimpleNamespace(getArgument=lambda *a, **k: None))
+    modules.update({
+        "databricks": fake_module("databricks"),
+        "databricks.connect": connect,
+        "databricks.sdk": fake_module("databricks.sdk"),
+        "databricks.sdk.runtime": runtime,
+    })
+    return modules
+
+
+class KernelSessionSlots(unittest.TestCase):
+    """The kernel's `spark` and a session a cell builds itself.
+
+    Under plain `python`, a cell's own `withEnvironment(env).getOrCreate()` would be the
+    first session, so pyspark would make it the default and active one. The kernel builds
+    `spark` first; the cell's own session must still take those slots.
+    """
+
+    def setUp(self):
+        from unittest import mock
+        self.modules = fake_connect_modules()
+        self.patch = mock.patch.dict(sys.modules, self.modules)
+        self.patch.start()
+        # A fresh copy: it sees these fakes, and setup() hasn't run on it.
+        self.init = load_init_script()
+        self.SparkSession = self.modules["pyspark.sql.connect.session"].SparkSession
+        self.DatabricksSession = self.modules["databricks.connect"].DatabricksSession
+
+    def tearDown(self):
+        self.patch.stop()
+
+    def test_a_cells_own_session_becomes_the_default_and_active_one(self):
+        self.init.create_and_register_databricks_globals(start_session=True)
+        injected = self.init.spark
+        own = self.DatabricksSession.builder.withEnvironment("deps").getOrCreate()
+        self.assertIsNot(own, injected)
+        self.assertIs(self.SparkSession.getActiveSession(), own)
+        self.assertIs(self.SparkSession._default_session, own)
+        # Without parameters, getOrCreate still returns the kernel's session.
+        self.assertIs(self.DatabricksSession.builder.getOrCreate(), injected)
+
+    def test_spark_stays_the_active_session_when_no_cell_builds_one(self):
+        self.init.create_and_register_databricks_globals(start_session=True)
+        self.assertIs(self.SparkSession.getActiveSession(), self.init.spark)
+        self.assertIs(self.SparkSession._default_session, self.init.spark)
+
+    def test_without_a_session_the_first_cell_session_is_active_as_usual(self):
+        self.init.create_and_register_databricks_globals(start_session=False)
+        own = self.DatabricksSession.builder.withEnvironment("deps").getOrCreate()
+        self.assertIs(self.SparkSession.getActiveSession(), own)
+        self.assertIs(self.SparkSession._default_session, own)
+
+    def test_after_setup_the_helper_is_gone_and_a_cells_session_still_takes_the_slots(self):
+        import contextlib
+        environ = dict(os.environ)
+        sys_path = list(sys.path)
+        cwd = os.getcwd()
+        project = tempfile.mkdtemp(prefix="kernel sessions ")
+        try:
+            write_env_file(
+                project,
+                "DATABRICKS_PROJECT_ROOT=" + project,
+                "DATABRICKS_SERVERLESS_COMPUTE_ID=auto",
+            )
+            os.chdir(project)
+            sys.modules["init_module"] = self.init
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.init.setup()
+            self.assertNotIn("_hand_over_session_slots", self.init.__dict__)
+            injected = self.init.spark
+            self.assertIs(self.SparkSession.getActiveSession(), injected)
+            own = self.DatabricksSession.builder.withEnvironment("deps").getOrCreate()
+            self.assertIs(self.SparkSession.getActiveSession(), own)
+            self.assertIs(self.SparkSession._default_session, own)
+        finally:
+            os.chdir(cwd)
+            sys.path[:] = sys_path
+            os.environ.clear()
+            os.environ.update(environ)
+            shutil.rmtree(project)
 
 
 if __name__ == "__main__":
