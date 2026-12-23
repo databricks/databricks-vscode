@@ -26,6 +26,7 @@ import { PythonEnvironmentSection } from "../../features/python/PythonEnvironmen
 import type { Readiness } from "../../features/python/setup/readiness";
 import { RemoteFolderSection } from "../../features/sync/RemoteFolderSection";
 import { AiToolsSection } from "../../features/ai-tools/AiToolsSection";
+import { GenieSection } from "../../features/genie/GenieSection";
 import { modelsRow } from "../../features/unity-gateway/UnityGatewaySection";
 import type { AiToolsState } from "../../features/ai-tools/model";
 import type { SyncState } from "../../features/sync/syncState";
@@ -378,6 +379,7 @@ async function sidebarRows(): Promise<
         ...states.map((state) => modelsRow(state, { status: "ready", value: [] })),
         ...aiToolsRows,
         ...aiToolsSections.flatMap((section) => section.getChildren()),
+        ...new GenieSection().getChildren(),
     ];
     const configurationView = [
         ...pythonSections.flatMap((section) =>
@@ -605,12 +607,15 @@ describe("manifest contract", () => {
         expect(copyActionMatches("databricks.configuration.target")).toBe(false);
     });
 
-    it("registers a tree data provider for every contributed view", () => {
+    it("registers a tree data or webview view provider for every contributed view", () => {
         expect(
             views
                 .map((v) => v.id)
                 .filter(
-                    (id) => !vscode.treeDataProviders.has(id) && !(id in VIEWS_AWAITING_A_PROVIDER),
+                    (id) =>
+                        !vscode.treeDataProviders.has(id) &&
+                        !vscode.webviewViewProviders.has(id) &&
+                        !(id in VIEWS_AWAITING_A_PROVIDER),
                 ),
         ).toEqual([]);
     });

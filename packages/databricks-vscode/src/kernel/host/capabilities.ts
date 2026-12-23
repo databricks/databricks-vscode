@@ -44,11 +44,23 @@ export interface HostCapabilities {
     readonly aiTools: boolean;
     /** The Unity Gateway sign-in and its chat models. */
     readonly unityGateway: boolean;
+    /**
+     * The Genie Code panel: it runs `genie` on this machine, with its own sign-in. A session window's compute
+     * has neither, and its identity can't be switched to Genie's profile.
+     */
+    readonly genie: boolean;
+    /**
+     * The editor's secondary side bar shows extension views, where the Genie Code panel sits. False in an
+     * editor whose side bar is its own (Cursor's Agent pane): an extension's view then lands in the Explorer.
+     */
+    readonly secondarySideBar: boolean;
 }
 
 export interface PlatformInfo {
     /** Cursor, which stubs VS Code's Language Model API. */
     readonly isCursor: boolean;
+    /** Whether the editor's secondary side bar shows extension views (`secondarySideBarHoldsViews`). */
+    readonly secondarySideBar: boolean;
 }
 
 export function capabilitiesOf(host: Host, platform: PlatformInfo): HostCapabilities {
@@ -66,6 +78,8 @@ export function capabilitiesOf(host: Host, platform: PlatformInfo): HostCapabili
                 tunnel: true,
                 aiTools: true,
                 unityGateway: !platform.isCursor,
+                genie: true,
+                secondarySideBar: platform.secondarySideBar,
             };
         case "session":
             return {
@@ -87,6 +101,8 @@ export function capabilitiesOf(host: Host, platform: PlatformInfo): HostCapabili
                 aiTools: false,
                 // Unity Gateway signs in with a profile.
                 unityGateway: false,
+                genie: false,
+                secondarySideBar: platform.secondarySideBar,
             };
     }
 }

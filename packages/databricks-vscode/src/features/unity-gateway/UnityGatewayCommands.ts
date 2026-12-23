@@ -9,6 +9,7 @@ import type { ConnectionState } from "../../kernel/connection/ConnectionService"
 import { failureNotice, fixFor, type FixActions } from "../../kernel/connection/fix";
 import type { Profiles } from "../../kernel/connection/Profiles";
 import type { FeatureCommands } from "../../kernel/feature";
+import { UNITY_GATEWAY_SIGN_IN, UNITY_GATEWAY_SIGN_OUT } from "../../kernel/unity-gateway/commands";
 import type { UnityGatewayService } from "../../kernel/unity-gateway/UnityGatewayService";
 import {
     CancelledError,
@@ -19,8 +20,8 @@ import {
 import type { Logger } from "../../platform/log";
 import { SHOW_MENU } from "./UnityGatewayStatusBarItem";
 
-export const SIGN_IN = "databricks.unityGateway.signIn";
-export const SIGN_OUT = "databricks.unityGateway.signOut";
+export const SIGN_IN = UNITY_GATEWAY_SIGN_IN.id;
+export const SIGN_OUT = UNITY_GATEWAY_SIGN_OUT.id;
 /** The Connection view's inline actions: the wizard again, and renewing an expired OAuth session. */
 export const SWITCH_WORKSPACE = "databricks.unityGateway.switchWorkspace";
 export const SIGN_IN_AGAIN = "databricks.unityGateway.signInAgain";

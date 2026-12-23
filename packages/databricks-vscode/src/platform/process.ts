@@ -127,8 +127,12 @@ export function platformPath(platform: NodeJS.Platform = process.platform): type
 }
 
 export interface RunResult {
-    /** Full stdout, decoded once at the end, so a split code point survives. */
+    /**
+     * Full stdout for `run`, decoded once at the end, so a split code point survives. For `start`, the last 64 KiB
+     * of stdout (a character cut at its start is shown as U+FFFD), and no stderr: those lines went to the callbacks.
+     */
     readonly stdout: string;
+    /** Full stderr for `run`; empty for `start`, whose stderr lines went to its callback. */
     readonly stderr: string;
     /** The exit code, or `null` when the process was killed by a signal. */
     readonly exitCode: number | null;
@@ -180,11 +184,23 @@ export function run(command: string, args: string[], options: RunOptions = {}): 
     });
 }
 
+/** How many bytes of a long-lived process's stdout its result keeps: the last ones. */
+const START_STDOUT_TAIL_BYTES = 64 * 1024;
+
 /** A long-running process started by `start`. */
 export interface ProcessHandle {
     readonly pid: number | undefined;
-    /** Settles when the process exits, like `run`. */
+    /**
+     * Settles when the process exits, like `run`. Its stdout is the last 64 KiB (see `RunResult`) and its stderr
+     * is empty: the lines went to the callbacks, and the output of a process that runs for days isn't kept whole.
+     */
     readonly exited: Promise<RunResult>;
+    /**
+     * Writes to the process's stdin, which `start` leaves open, such as one
+     * JSON-RPC line for a server. A write after the process has exited is
+     * dropped: `exited` says when that happened.
+     */
+    write(text: string): void;
     /** Terminates the process tree, escalating to `SIGKILL` after the grace period. */
     kill(): void;
 }
@@ -209,6 +225,8 @@ export function start(command: string, args: string[], options: StartOptions = {
         ? AbortSignal.any([options.signal, controller.signal])
         : controller.signal;
     let pid: number | undefined;
+    let stdin: ChildProcessWithoutNullStreams["stdin"] | undefined;
+    let running = true;
     const exited = new Promise<RunResult>((resolve, reject) => {
         const child = spawnChild(
             command,
@@ -221,27 +239,42 @@ export function start(command: string, args: string[], options: StartOptions = {
             },
             {
                 onExit: (result) => {
-                    out.end();
-                    err.end();
-                    resolve(result);
+                    running = false;
+                    // `exited` settles even when a listener throws on a last line; the error still goes on.
+                    try {
+                        runAll([() => out.end(), () => err.end()]);
+                    } finally {
+                        resolve(result);
+                    }
                 },
-                onError: reject,
+                onError: (error) => {
+                    running = false;
+                    reject(error);
+                },
+                keep: { stdout: START_STDOUT_TAIL_BYTES, stderr: 0 },
             },
         );
         pid = child?.pid;
+        stdin = child?.stdin;
     });
     return {
         get pid() {
             return pid;
         },
         exited,
+        write: (text) => {
+            if (running && stdin !== undefined && !stdin.destroyed && stdin.writable) {
+                stdin.write(text);
+            }
+        },
         kill: () => controller.abort(),
     };
 }
 
 /** Splits decoded text into lines; `\r\n` and `\n` both end a line. */
 export class LineBuffer {
-    private pending = "";
+    /** The current line's text so far, in pieces: only the new chunk is searched, and a long line is joined once. */
+    private pending: string[] = [];
 
     constructor(private readonly onLine?: (line: string) => void) {}
 
@@ -249,21 +282,83 @@ export class LineBuffer {
         if (this.onLine === undefined) {
             return;
         }
-        this.pending += chunk;
-        let newline = this.pending.indexOf("\n");
-        while (newline !== -1) {
-            this.onLine(this.pending.slice(0, newline).replace(/\r$/, ""));
-            this.pending = this.pending.slice(newline + 1);
-            newline = this.pending.indexOf("\n");
+        const lines: string[] = [];
+        let from = 0;
+        for (
+            let newline = chunk.indexOf("\n");
+            newline !== -1;
+            newline = chunk.indexOf("\n", from)
+        ) {
+            lines.push([...this.pending, chunk.slice(from, newline)].join(""));
+            this.pending = [];
+            from = newline + 1;
         }
+        if (from < chunk.length) {
+            this.pending.push(chunk.slice(from));
+        }
+        this.deliver(lines);
     }
 
     /** Delivers a last line that has no line ending. */
     end(): void {
-        if (this.pending !== "" && this.onLine !== undefined) {
-            this.onLine(this.pending.replace(/\r$/, ""));
+        const rest = this.pending.join("");
+        this.pending = [];
+        if (rest !== "" && this.onLine !== undefined) {
+            this.onLine(rest.replace(/\r$/, ""));
         }
-        this.pending = "";
+    }
+
+    /**
+     * Hands the lines out once they are out of the buffer, so a line whose listener throws is not delivered
+     * again. Every line is delivered; the first error is rethrown after them.
+     */
+    private deliver(lines: readonly string[]): void {
+        runAll(lines.map((line) => () => this.onLine?.(line.replace(/\r$/, ""))));
+    }
+}
+
+/**
+ * Runs every step, even after one throws, then rethrows the first error. A listener's error can't leave the
+ * steps after it undone, nor a process's result unsettled.
+ */
+function runAll(steps: readonly (() => void)[]): void {
+    let failed: { error: unknown } | undefined;
+    for (const step of steps) {
+        try {
+            step();
+        } catch (error) {
+            failed ??= { error };
+        }
+    }
+    if (failed !== undefined) {
+        throw failed.error;
+    }
+}
+
+/** The last `limit` bytes written to it: a bounded record of a stream, for a result. */
+class OutputTail {
+    private readonly chunks: Buffer[] = [];
+    private size = 0;
+
+    constructor(private readonly limit: number) {}
+
+    push(chunk: Buffer): void {
+        if (this.limit <= 0) {
+            return;
+        }
+        this.chunks.push(chunk);
+        this.size += chunk.length;
+        // A whole chunk goes once the bytes after it still fill the limit.
+        while (this.chunks.length > 1 && this.size - (this.chunks[0]?.length ?? 0) >= this.limit) {
+            this.size -= this.chunks.shift()?.length ?? 0;
+        }
+    }
+
+    text(): string {
+        const all = Buffer.concat(this.chunks);
+        return all.length > this.limit
+            ? all.subarray(all.length - this.limit).toString("utf8")
+            : all.toString("utf8");
     }
 }
 
@@ -279,8 +374,15 @@ function spawnChild(
     command: string,
     args: string[],
     options: RunOptions,
-    callbacks: { onExit: (result: RunResult) => void; onError: (err: Error) => void },
+    callbacks: {
+        onExit: (result: RunResult) => void;
+        onError: (err: Error) => void;
+        /** How many bytes of each stream the result keeps: all of them by default, for `run`. */
+        keep?: { stdout: number; stderr: number };
+    },
 ): ChildProcessWithoutNullStreams | undefined {
+    const stdoutTail = new OutputTail(callbacks.keep?.stdout ?? Infinity);
+    const stderrTail = new OutputTail(callbacks.keep?.stderr ?? Infinity);
     const spawnFn = options.spawnFn ?? nodeSpawn;
     const terminateFn = options.terminateFn ?? defaultTerminate;
     const forceTerminateFn = options.forceTerminateFn ?? defaultForceTerminate;
@@ -324,8 +426,6 @@ function spawnChild(
     // Raw bytes are kept and decoded once at the end: a multi-byte sequence can
     // straddle two "data" events. Streamed chunks go through a StringDecoder,
     // which holds back a partial code point until the next chunk.
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
     const stdoutDecoder = new StringDecoder("utf8");
     const stderrDecoder = new StringDecoder("utf8");
     let settled = false;
@@ -356,24 +456,30 @@ function spawnChild(
 
     const settleResult = (exitCode: number | null) =>
         finish(() => {
-            if (options.onStdout) {
-                const tail = stdoutDecoder.end();
-                if (tail) {
-                    options.onStdout(tail);
-                }
+            // The result is reported even when a listener throws on a last line; the error goes on after it.
+            try {
+                runAll([
+                    () => {
+                        const tail = options.onStdout ? stdoutDecoder.end() : "";
+                        if (tail) {
+                            options.onStdout?.(tail);
+                        }
+                    },
+                    () => {
+                        const tail = options.onStderr ? stderrDecoder.end() : "";
+                        if (tail) {
+                            options.onStderr?.(tail);
+                        }
+                    },
+                ]);
+            } finally {
+                callbacks.onExit({
+                    stdout: stdoutTail.text(),
+                    stderr: stderrTail.text(),
+                    exitCode,
+                    cancelled,
+                });
             }
-            if (options.onStderr) {
-                const tail = stderrDecoder.end();
-                if (tail) {
-                    options.onStderr(tail);
-                }
-            }
-            callbacks.onExit({
-                stdout: Buffer.concat(stdoutChunks).toString("utf8"),
-                stderr: Buffer.concat(stderrChunks).toString("utf8"),
-                exitCode,
-                cancelled,
-            });
         });
 
     // Graceful first: SIGTERM the tree and wait for "close", so the result
@@ -393,7 +499,7 @@ function spawnChild(
     }
 
     child.stdout.on("data", (b: Buffer) => {
-        stdoutChunks.push(b);
+        stdoutTail.push(b);
         if (options.onStdout) {
             const text = stdoutDecoder.write(b);
             if (text) {
@@ -402,7 +508,7 @@ function spawnChild(
         }
     });
     child.stderr.on("data", (b: Buffer) => {
-        stderrChunks.push(b);
+        stderrTail.push(b);
         if (options.onStderr) {
             const text = stderrDecoder.write(b);
             if (text) {

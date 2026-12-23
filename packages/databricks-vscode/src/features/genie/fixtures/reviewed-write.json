@@ -1,0 +1,107 @@
+[
+    {
+        "method": "item/started",
+        "params": {
+            "item": {
+                "type": "fileChange",
+                "id": "exec-id-uuid",
+                "changes": [
+                    {
+                        "path": "/workspace/NOTES.md",
+                        "kind": {
+                            "type": "add"
+                        },
+                        "diff": "Fixed calc.py add() to add its operands instead of subtracting them.\n"
+                    }
+                ],
+                "status": "inProgress",
+                "startedAtMs": 1797542599607,
+                "completedAtMs": null
+            },
+            "threadId": "id-uuid",
+            "turnId": "id-uuid",
+            "startedAtMs": 1797542599607
+        },
+        "emittedAtMs": 1797542599608
+    },
+    {
+        "method": "item/autoApprovalReview/started",
+        "params": {
+            "threadId": "id-uuid",
+            "turnId": "id-uuid",
+            "startedAtMs": 1797542599609,
+            "reviewId": "id-uuid",
+            "targetItemId": "exec-id-uuid",
+            "review": {
+                "status": "inProgress",
+                "riskLevel": null,
+                "userAuthorization": null,
+                "rationale": null
+            },
+            "action": {
+                "type": "applyPatch",
+                "cwd": "/workspace/folder",
+                "files": ["/workspace/NOTES.md"]
+            }
+        },
+        "emittedAtMs": 1797542599610
+    },
+    {
+        "method": "guardianWarning",
+        "params": {
+            "threadId": "id-uuid",
+            "message": "Automatic approval review approved (risk: low, authorization: high): The user explicitly requested saving this one-line summary to the specified file; it is a narrowly scoped, reversible local write."
+        },
+        "emittedAtMs": 1797542602047
+    },
+    {
+        "method": "item/autoApprovalReview/completed",
+        "params": {
+            "threadId": "id-uuid",
+            "turnId": "id-uuid",
+            "startedAtMs": 1797542599609,
+            "completedAtMs": 1797542602047,
+            "reviewId": "id-uuid",
+            "targetItemId": "exec-id-uuid",
+            "decisionSource": "agent",
+            "review": {
+                "status": "approved",
+                "riskLevel": "low",
+                "userAuthorization": "high",
+                "rationale": "The user explicitly requested saving this one-line summary to the specified file; it is a narrowly scoped, reversible local write."
+            },
+            "action": {
+                "type": "applyPatch",
+                "cwd": "/workspace/folder",
+                "files": ["/workspace/NOTES.md"]
+            }
+        },
+        "emittedAtMs": 1797542602047
+    },
+    {
+        "method": "item/completed",
+        "params": {
+            "item": {
+                "type": "fileChange",
+                "id": "exec-id-uuid",
+                "changes": [
+                    {
+                        "path": "/workspace/NOTES.md",
+                        "kind": {
+                            "type": "add"
+                        },
+                        "diff": "Fixed calc.py add() to add its operands instead of subtracting them.\n"
+                    }
+                ],
+                "status": "completed",
+                "startedAtMs": 1797542599607,
+                "completedAtMs": 1797542602171
+            },
+            "threadId": "id-uuid",
+            "turnId": "id-uuid",
+            "contentTokenCount": null,
+            "completedAtMs": 1797542602171
+        },
+        "emittedAtMs": 1797542602172
+    }
+]

@@ -41,18 +41,23 @@ interface Registrations {
     readonly actions: readonly string[];
 }
 
+/** The views with a provider registered: a tree, or a webview. */
+function providerIds(): string[] {
+    return [...vscode.treeDataProviders.keys(), ...vscode.webviewViewProviders.keys()];
+}
+
 /** What each feature registers, one feature at a time, in a window on `host`. */
 function registrations(host?: Host): Registrations[] {
     vscode.reset();
     const fake = fakeFeatureHost(fakeKernel(host !== undefined ? { host } : {}));
     return FEATURES.map((feature) => {
-        const before = new Set(vscode.treeDataProviders.keys());
+        const before = new Set(providerIds());
         const [registered] = registerFeatures([feature], fake.host);
         expect(registered!.error, feature.id).toBeUndefined();
         return {
             feature,
             commands: registered!.commandIds,
-            views: [...vscode.treeDataProviders.keys()].filter((id) => !before.has(id)),
+            views: providerIds().filter((id) => !before.has(id)),
             actions: registered!.actionIds,
         };
     });
@@ -258,7 +263,10 @@ const declared = new Map<string, SessionSupport>(
 const isUnavailable = (support: SessionSupport | undefined): boolean =>
     typeof support === "object" && "unavailable" in support;
 
-const sessionCapabilities = capabilitiesOf(SERVERLESS_SESSION, { isCursor: false });
+const sessionCapabilities = capabilitiesOf(SERVERLESS_SESSION, {
+    isCursor: false,
+    secondarySideBar: true,
+});
 
 /** The keys whose value a session window fixes: the host's, and Unity Gateway's, which follows its capability. */
 const SESSION_KEYS = new Map<string, unknown>([

@@ -83,7 +83,11 @@ covers what, and what only review catches.
   `kernel.processes`), with `kernel.childEnv()`. The process layer is
   injectable, so it is unit-tested, and kills process trees; `childEnv()` is
   the single answer to what children see (profile, CLI path, proxy, bundle
-  variables, compute; for bundle calls, the selected interpreter).
+  variables, compute; for bundle calls, the selected interpreter). The one
+  exception is Genie Code's CLI, which runs with `genieEnv(kernel.childEnv())`:
+  it drops the `DATABRICKS_*` and `BUNDLE_VAR_*` variables, because Genie picks
+  its own profile from its config, and a profile the extension names would make
+  it act as another identity (`kernel/genie/env.ts`).
 - Throw `UserFacingError` (`platform/errors.ts`) instead of showing errors.
   Only the `CommandRegistry` and views render errors, with their actions;
   throw `CancelledError` when the user dismisses a prompt, which is silent.
@@ -179,12 +183,19 @@ Steps marked (inferred) follow the code's pattern but no test enforces them.
 3. Use it only through `kernel.extensionDependencies` (`src/platform/extensions.ts`), never `vscode.extensions` or a `workbench.extensions.*` command (`yarn lint` fails on them). A user action that can't work without it calls `require(dep, what)` first, or `install(dep, what)` if the action already implies installing it; background work checks `available(dep)` and catches up on `onDidChange(dep, …)`; code that needs its API calls `activate<T>(dep)` where it first needs it, never in `register()`.
 4. Run `yarn test`: `src/test/budgets/` fails if activation starts it.
 
+**Add a webview view (side bar)**
+
+1. In `platform/ui/WebviewHost.ts`, `WebviewViewHost` is the view's provider: its page is a `WebviewPage` (`renderPage` builds it, with a nonce and the CSP). Its `localResourceRoots` may be a function, called when VS Code resolves the view, for folders that exist only then.
+2. In the feature's `register()`: `window.registerWebviewViewProvider(viewId, host, {webviewOptions: {retainContextWhenHidden: true}})`. Render the page when the view resolves, since its URIs need the view. Read the page's files lazily, not in `register()`.
+3. Contribute the container (`viewsContainers.secondarySidebar`) and the view (`views`, `"type": "webview"`) in `package.json`. Hide it in a session window with a `databricks.context.host.*` key from `kernel/host/contextKeys.ts`, and declare its `session` entry, as for a command.
+4. Validate the page's messages with zod (`WebviewHost` drops what doesn't parse). `test/contract/manifest.test.ts` counts a webview provider as the view's provider.
+
 **Add a feature**
 
 1. Create `features/<name>/index.ts` exporting a `Feature` (`id`, `register`, optional `start`, `contextKeys`, `telemetryEvents`, `session`).
 2. Add it to `FEATURES` in `src/features.ts`; the order is registration order.
 3. Share code with other features only through `kernel/` (an `internalCommand()` in `kernel/<area>/commands.ts`).
-4. Each contributed view needs a registered tree data provider, and no view name may contain another (the e2e helpers match by substring), except that one panel may show in two places under the same title (`SAME_PANEL_IN_TWO_PLACES` in `manifest.test.ts`). Its two views' `when`s must differ only in the bundle target clause, and both must wait for `databricks.context.initialized`. Declare each command and view it contributes in its `session` map, as for a command.
+4. Each contributed view needs a registered tree data or webview view provider, and no view name may contain another (the e2e helpers match by substring), except that one panel may show in two places under the same title (`SAME_PANEL_IN_TWO_PLACES` in `manifest.test.ts`). Its two views' `when`s must differ only in the bundle target clause, and both must wait for `databricks.context.initialized`. Declare each command and view it contributes in its `session` map, as for a command.
 5. Put tests in `features/<name>/*.test.ts`; run `yarn check`, then `yarn test`.
 
 ## Commands

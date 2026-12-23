@@ -14,7 +14,7 @@ async function fullTitle(tab: EditorTab): Promise<string> {
 }
 
 /** The open editor tab whose title contains `title`. Ported from the old `commonUtils.ts`. */
-export async function getTabByTitle(title: string) {
+export async function getTabByTitle(title: string, timeout = 5000) {
     const workbench = await browser.getWorkbench();
     let seen: string[] = [];
     return await waitUntilSeen(
@@ -29,7 +29,7 @@ export async function getTabByTitle(title: string) {
                 }
             }
         },
-        { timeout: 5000, timeoutMsg: `No open tab's title contains "${title}"` },
+        { timeout, timeoutMsg: `No open tab's title contains "${title}"` },
         () => `the tabs were: ${seen.join(", ") || "none"}`,
     );
 }

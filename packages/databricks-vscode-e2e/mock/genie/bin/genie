@@ -1,0 +1,3 @@
+#!/bin/sh
+# `genie` for the mock e2e suite: the fake in ../fake-genie.mjs, run with the node on the PATH.
+exec node "$(dirname "$0")/../fake-genie.mjs" "$@"

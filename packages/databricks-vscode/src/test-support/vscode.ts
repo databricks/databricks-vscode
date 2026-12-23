@@ -13,6 +13,8 @@ export const host = {
     commands: new Map<string, Callback>(),
     executed: [] as { command: string; args: unknown[] }[],
     treeDataProviders: new Map<string, unknown>(),
+    /** Webview view providers by view ID, as `registerWebviewViewProvider` gives them. */
+    webviewViewProviders: new Map<string, unknown>(),
     errors: [] as { message: string; actions: string[] }[],
     /** What the next `showErrorMessage` resolves to; a promise holds the choice until the test resolves it. */
     nextErrorChoice: undefined as string | undefined | Promise<string | undefined>,
@@ -111,16 +113,22 @@ export const host = {
     outputChannels: [] as { name: string; text: string; shown: number }[],
     /** `workspace.textDocuments`; tests push to it and fire `documentOpened`. */
     textDocuments: [] as { uri: Uri }[],
+    /** The edits `workspace.applyEdit` was given; it applies them when `applyEdits` is true. */
+    edits: [] as unknown[],
+    applyEdits: true,
     documentOpened: new Emitter<{ uri: Uri }>(),
     /** The searches `workspace.findFiles` was asked for, and the paths it finds. */
     searches: [] as { base: string; pattern: string; exclude?: string }[],
     found: [] as string[],
     reset() {
         this.textDocuments.length = 0;
+        this.edits.length = 0;
+        this.applyEdits = true;
         this.outputChannels.length = 0;
         this.commands.clear();
         this.executed.length = 0;
         this.treeDataProviders.clear();
+        this.webviewViewProviders.clear();
         this.errors.length = 0;
         this.nextErrorChoice = undefined;
         this.opened.length = 0;
@@ -201,7 +209,14 @@ export class Uri {
     }
     static from(components: { scheme: string; path?: string; query?: string }) {
         const p = components.path ?? "";
-        return new Uri(components.scheme, p, `${components.scheme}:${p}`, components.query ?? "");
+        const query = components.query ?? "";
+        // As VS Code's: the query is part of the string, so two URIs that differ only in it are different.
+        return new Uri(
+            components.scheme,
+            p,
+            `${components.scheme}:${p}${query === "" ? "" : `?${query}`}`,
+            query,
+        );
     }
     with(change: { scheme?: string; fragment?: string }) {
         const scheme = change.scheme ?? this.scheme;
@@ -784,6 +799,31 @@ export enum ConfigurationTarget {
     WorkspaceFolder = 3,
 }
 
+/** `vscode.WorkspaceEdit`: records the operations, in order, for `workspace.applyEdit`. */
+export class WorkspaceEdit {
+    readonly operations: { kind: string; uri: Uri; text?: string }[] = [];
+
+    get size(): number {
+        return this.operations.length;
+    }
+
+    replace(uri: Uri, _range: unknown, text: string) {
+        this.operations.push({ kind: "replace", uri, text });
+    }
+
+    insert(uri: Uri, _position: unknown, text: string) {
+        this.operations.push({ kind: "insert", uri, text });
+    }
+
+    deleteFile(uri: Uri, _options?: unknown) {
+        this.operations.push({ kind: "delete", uri });
+    }
+
+    createFile(uri: Uri, _options?: unknown) {
+        this.operations.push({ kind: "create", uri });
+    }
+}
+
 export const commands = {
     registerCommand(id: string, callback: Callback) {
         if (host.commands.has(id)) {
@@ -857,6 +897,8 @@ export const window = {
             : { notebook: { uri: host.activeNotebook } };
     },
     onDidChangeActiveTextEditor: host.activeEditorChanged.event,
+    /** Selection changes are not modelled: nothing here fires them. */
+    onDidChangeTextEditorSelection: () => disposable(),
     onDidChangeActiveNotebookEditor: host.activeNotebookChanged.event,
     get state() {
         return { focused: host.windowFocused, active: true };
@@ -865,6 +907,10 @@ export const window = {
     registerTreeDataProvider(id: string, provider: unknown) {
         host.treeDataProviders.set(id, provider);
         return disposable(() => host.treeDataProviders.delete(id));
+    },
+    registerWebviewViewProvider(id: string, provider: unknown) {
+        host.webviewViewProviders.set(id, provider);
+        return disposable(() => host.webviewViewProviders.delete(id));
     },
     createWebviewPanel(
         viewType: string,
@@ -999,6 +1045,10 @@ const folderOf = (p: string) => {
 };
 
 export const workspace = {
+    /** Virtual documents are served by their provider; nothing here reads them. */
+    registerTextDocumentContentProvider(_scheme: string, _provider: unknown) {
+        return disposable();
+    },
     get workspaceFolders() {
         return host.folders.length === 0 ? undefined : host.folders.map((f) => folderOf(f)!);
     },
@@ -1010,8 +1060,13 @@ export const workspace = {
         const folder = host.folders.find((f) => uri.fsPath.startsWith(f + path.sep));
         return folder === undefined ? uri.fsPath : path.relative(folder, uri.fsPath);
     },
+    /** The open document when there is one, as VS Code gives it; otherwise a bare document of the URI. */
     async openTextDocument(uri: Uri) {
-        return { uri };
+        return host.textDocuments.find((d) => d.uri.fsPath === uri.fsPath) ?? { uri };
+    },
+    async applyEdit(edit: unknown) {
+        host.edits.push(edit);
+        return host.applyEdits;
     },
     getConfiguration() {
         return { get: () => undefined, inspect: () => undefined, update: async () => {} };
@@ -1045,6 +1100,12 @@ export const workspace = {
         },
         async writeFile(uri: Uri, content: Uint8Array) {
             host.files.set(uri.fsPath, content);
+        },
+        async stat(uri: Uri) {
+            if (!host.files.has(uri.fsPath)) {
+                throw FileSystemError.FileNotFound(uri);
+            }
+            return { type: 1, ctime: 0, mtime: 0, size: host.files.get(uri.fsPath)?.length ?? 0 };
         },
     },
 };
