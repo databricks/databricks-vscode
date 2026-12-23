@@ -295,6 +295,9 @@ const vscodeCapability = (
             // A tree's sticky scroll pins a copy of an expanded row to the top, with the row's label
             // but no level, which the helpers then find instead of the row.
             "workbench.tree.enableStickyScroll": false,
+            // On macOS VS Code opens the editor title's menus natively, where the helpers can't
+            // read them; elsewhere the custom title bar already draws them in the page.
+            "window.menuStyle": "custom",
             ...extra.userSettings,
         },
     },

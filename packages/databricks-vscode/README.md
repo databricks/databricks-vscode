@@ -9,7 +9,7 @@ The extension is available from the [Visual Studio Marketplace](https://marketpl
 - **Sign in** to a Databricks workspace from the Connection view, with a profile or in your browser.
 - **Declarative Automation Bundles:** create a project from the Project view, deploy it, and run a job or pipeline from the Resources group in the Project view.
 - **Run code on Databricks:** run Python files on a cluster, or run a notebook or Python file as a job.
-- **Databricks Connect:** run and debug the current Python file with Databricks Connect, and run notebook cells in VS Code's Jupyter notebooks.
+- **Databricks Connect:** run and debug the current Python file with Databricks Connect, in one click from the editor's Run button or with F5, and run notebook cells in VS Code's Jupyter notebooks.
 - **Unity Catalog and workspace files:** browse the catalogs, schemas and tables, and the files in your workspace.
 - **Databricks models in VS Code Chat:** sign in to Unity Gateway, then pick a Databricks model in Chat. This needs GitHub Copilot Chat, and it isn't available in Cursor or in a Databricks session window.
 - **AI tools:** install Databricks AI tools for your coding agents from the Models & AI tools view.

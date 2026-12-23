@@ -2,6 +2,15 @@
 
 ## packages/databricks-vscode
 
+### New
+
+- **Run a file with Databricks Connect in one click.** "Run current file with Databricks Connect" and "Debug current file with Databricks Connect" are also in the editor's Run button, next to the Run on Databricks menu, while you're signed in. Pick one there once, and the button runs it in one click from then on, in that workspace. "Debug current file with Databricks Connect" has an icon of its own, so the button shows which of the two it runs.
+- **F5 runs the active file with Databricks Connect.** In a project, F5's list ("Debug: Select and Start Debugging") has "Databricks..." > "Databricks Connect: Current File". Pick it once, and F5 debugs the active file with Databricks Connect from then on, and Ctrl+F5 runs it, without a `launch.json`. Signed out, it asks you to sign in.
+
+### Changed
+
+- A `launch.json` configuration with `"databricks": true` that names no `python` checks the project's Python environment first, as "Debug current file with Databricks Connect" does. When the environment isn't ready, you get the setup instead of an error from the run; when you're signed out, a Sign in button. It then runs on the interpreter that was checked. A configuration that names its `python` (or the older `pythonPath`), or has a `preLaunchTask`, runs as before, without the check.
+
 ### Fixed
 
 - A notebook run with Databricks Connect on Python 3.14 starts its `spark` session again. The notebook startup script couldn't read its settings on 3.14.
