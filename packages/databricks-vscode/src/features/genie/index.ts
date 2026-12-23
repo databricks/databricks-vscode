@@ -6,7 +6,7 @@ import { SIGN_IN } from "../../kernel/connection/commands";
 import { EXPERIMENTS, optedInto } from "../../kernel/experiments";
 import { UNITY_GATEWAY_SIGN_IN, UNITY_GATEWAY_SIGN_OUT } from "../../kernel/unity-gateway/commands";
 import type { Feature, FeatureContext, SessionSupport } from "../../kernel/feature";
-import { detectGenie } from "../../kernel/genie/install";
+import { detectGenie, GENIE_DOCS_URL } from "../../kernel/genie/install";
 import { genieEnv } from "../../kernel/genie/env";
 import { genieLocations } from "../../kernel/genie/locate";
 import type { ThreadSummary } from "../../kernel/genie/session";
@@ -21,12 +21,14 @@ import { geniePage, geniePageRoots, loadGeniePage, type GeniePageAssets } from "
 import { PageMessage, type EditorContext, type PageOut } from "./pageProtocol";
 import { GENIE_MODE, savedMode } from "./state";
 import { GENIE_APPROVAL, GENIE_TURN } from "./telemetry";
+import { openGenieTerminal, type GenieTerminalEnvironment } from "./terminal";
 
 /** The side bar view, and the editor tab's panel type. */
 const GENIE_VIEW = "genieChatView";
 const NEW_CONVERSATION = "databricks.genie.newConversation";
 const CONVERSATIONS = "databricks.genie.conversations";
 const OPEN_IN_EDITOR = "databricks.genie.openInEditor";
+const OPEN_IN_TERMINAL = "databricks.genie.openInTerminal";
 
 /** The experiment that shows the panel: off by default, so Genie isn't found, set up or started until it is on. */
 const OPT_IN = "views.genie";
@@ -58,6 +60,7 @@ export const genie: Feature = {
         [NEW_CONVERSATION]: UNAVAILABLE_HERE,
         [CONVERSATIONS]: UNAVAILABLE_HERE,
         [OPEN_IN_EDITOR]: UNAVAILABLE_HERE,
+        [OPEN_IN_TERMINAL]: UNAVAILABLE_HERE,
     },
 
     register(ctx) {
@@ -186,6 +189,11 @@ export const genie: Feature = {
             OPEN_IN_EDITOR,
             whenOn(() => openInEditor()),
         );
+        // Genie's own terminal app, with the window's profiles: separate from the panel's session.
+        ctx.commands.register(
+            OPEN_IN_TERMINAL,
+            whenOn(() => openGenieTerminal(terminalEnvironment(ctx, folder))),
+        );
 
         // The editor's selection, offered as context in the panel.
         const sendContext = () => chat.setContext(editorContext(folder));
@@ -211,6 +219,41 @@ function genericLocations(
     });
 }
 
+/** Looks for `genie` and checks its version, in Genie's environment. */
+function detect(kernel: FeatureContext["kernel"]) {
+    const env = genieEnv(kernel.childEnv());
+    return detectGenie(genericLocations(kernel.processes, env));
+}
+
+/** What "Open Genie Code in terminal" needs: the window's sign-ins, as the panel reads them. */
+function terminalEnvironment(ctx: FeatureContext, folder: string): GenieTerminalEnvironment {
+    const kernel = ctx.kernel;
+    return {
+        folder,
+        platform: process.platform,
+        home: os.homedir(),
+        iconPath: {
+            light: Uri.file(kernel.extension.asAbsolutePath("resources/light/logo.svg")),
+            dark: Uri.file(kernel.extension.asAbsolutePath("resources/dark/logo.svg")),
+        },
+        detect: () => detect(kernel),
+        childEnv: () => kernel.childEnv(),
+        unityGateway: () =>
+            kernel.unityGateway.available ? kernel.unityGateway.connection : undefined,
+        workspace: () => kernel.connection.connection,
+        signIn: async () => {
+            await ctx.commands.execute(SIGN_IN, undefined);
+        },
+        copy: async (text) => {
+            await editorEnv.clipboard.writeText(text);
+        },
+        openDocs: async () => {
+            await editorEnv.openExternal(Uri.parse(GENIE_DOCS_URL));
+        },
+        log: ctx.log,
+    };
+}
+
 function environment(ctx: FeatureContext, cwd: string, review: ReviewContent): GenieEnvironment {
     const kernel = ctx.kernel;
     return {
@@ -218,10 +261,7 @@ function environment(ctx: FeatureContext, cwd: string, review: ReviewContent): G
         processes: kernel.processes,
         version: kernel.extension.version,
         platform: process.platform,
-        detect: () => {
-            const env = genieEnv(kernel.childEnv());
-            return detectGenie(genericLocations(kernel.processes, env));
-        },
+        detect: () => detect(kernel),
         childEnv: () => genieEnv(kernel.childEnv()),
         log: (line) => ctx.log.debug(line),
         unityGatewayProfile: () =>

@@ -14,6 +14,8 @@ import {
     permissionRow,
     pickPermission,
     sent,
+    terminalLaunches,
+    typedIntoTerminal,
     waitForEmptyState,
     waitForPageElement,
     waitForPageText,
@@ -360,5 +362,55 @@ describe("Genie Code panel with the fake genie", function () {
             "thread/resume of the history thread",
             (m) => m.method === "thread/resume" && m.params?.threadId === HISTORY_THREAD,
         );
+    });
+
+    it("opens Genie's terminal app with the window's profile, and leaves Genie's own config as it is", async () => {
+        const genieHome = process.env.FAKE_GENIE_HOME;
+        assert(genieHome, "FAKE_GENIE_HOME isn't set: run this spec through wdio.mock.conf.ts");
+        // The setup above wrote it, as Genie writes its own config.
+        const config = path.join(genieHome, "config.toml");
+        const before = await fs.readFile(config, "utf8").catch(() => null);
+        // The editor's extension host has the variable, so its absence in Genie's terminal below means something.
+        assert.equal(
+            await browser.executeWorkbench(() => process.env.DATABRICKS_GENIE_E2E_AMBIENT),
+            "from-the-editor",
+        );
+        await browser.executeWorkbench((vscode) =>
+            vscode.commands.executeCommand("databricks.genie.openInTerminal"),
+        );
+        await waitUntilSeen(
+            async () => (await terminalLaunches()).length > 0,
+            { timeout: 30_000, interval: 500, timeoutMsg: "Genie's terminal app didn't start" },
+            () => "the fake's log has no start of its terminal app",
+        );
+        const [launch] = await terminalLaunches();
+        assert(launch);
+        assert.deepEqual(launch.argv, ["-p", "databricks-vscode"]);
+        assert.equal(await fs.realpath(launch.cwd), await fs.realpath(workspace()));
+        // The extension's terminal collection adds DATABRICKS_CLI_UPSTREAM to every other terminal, the editor's own
+        // environment has DATABRICKS_GENIE_E2E_AMBIENT (wdio.mock.conf.ts), and the connection's variables are the
+        // CLI's. Genie gets only the config file its profiles are in.
+        assert.deepEqual(launch.variables, ["DATABRICKS_CONFIG_FILE"]);
+        assert.equal(launch.termProgram, "vscode");
+        assert.equal(launch.colorTerm, "truecolor");
+        const layer = launch.layer ?? "";
+        assert(
+            layer.includes('"--profile", "DEFAULT"'),
+            `The layer has no DEFAULT profile:\n${layer}`,
+        );
+        assert(layer.includes('default_workspace_profile = "DEFAULT"'), `The layer:\n${layer}`);
+        assert(layer.includes("/ai-gateway/clients/genie-cli/openai/v1"), `The layer:\n${layer}`);
+        assert.equal(
+            await fs.readFile(config, "utf8").catch(() => null),
+            before,
+            "Opening the terminal changed Genie's own config.toml",
+        );
+        const names = await browser.executeWorkbench((vscode) =>
+            vscode.window.terminals.map((terminal: { name: string }) => terminal.name),
+        );
+        assert(names.includes("Genie Code"), `The terminals are ${names.join(", ")}`);
+        await screenshot("terminal");
+        // Nothing, such as an environment's activation, was typed into Genie's prompt.
+        assert.deepEqual(await typedIntoTerminal(), []);
     });
 });

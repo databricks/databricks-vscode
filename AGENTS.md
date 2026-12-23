@@ -87,7 +87,9 @@ covers what, and what only review catches.
   exception is Genie Code's CLI, which runs with `genieEnv(kernel.childEnv())`:
   it drops the `DATABRICKS_*` and `BUNDLE_VAR_*` variables, because Genie picks
   its own profile from its config, and a profile the extension names would make
-  it act as another identity (`kernel/genie/env.ts`).
+  it act as another identity (`kernel/genie/env.ts`). Its terminal app runs in
+  a VS Code terminal with `genieTerminalEnv` and `strictEnv`, which keep the
+  config file the window's profiles are in and nothing else of the connection.
 - Throw `UserFacingError` (`platform/errors.ts`) instead of showing errors.
   Only the `CommandRegistry` and views render errors, with their actions;
   throw `CancelledError` when the user dismisses a prompt, which is silent.

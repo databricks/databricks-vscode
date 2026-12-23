@@ -43,6 +43,8 @@ const GENIE_BIN = path.join(here, "mock", "genie", "bin");
 const GENIE_LOG = path.join(os.tmpdir(), "databricks-vscode-e2e", "genie.jsonl");
 const REFUSED_GENIE_LOG = path.join(os.tmpdir(), "databricks-vscode-e2e", "genie-refused.jsonl");
 const GENIE_REFUSE_FILE = path.join(os.tmpdir(), "databricks-vscode-e2e", "genie-refuse.txt");
+/** Set in the installed window's environment only, for genie.e2e.ts's terminal step. */
+const AMBIENT_DATABRICKS_VARIABLE = "DATABRICKS_GENIE_E2E_AMBIENT";
 /** The colour theme of a screenshot run of the Genie Code specs: light and high contrast; dark, the default, is unset. */
 const GENIE_THEME = { light: "Default Light Modern", hc: "Default High Contrast" }[
     process.env.GENIE_THEME ?? ""
@@ -188,6 +190,12 @@ export const config: WebdriverIO.Config = {
             process.env.FAKE_GENIE_HOME = path.join(process.env.HOME ?? "", ".genie");
         } else {
             delete process.env.FAKE_GENIE_HOME;
+        }
+        // A variable of the editor's own environment, as a user's shell may export: Genie's terminal must not get it.
+        if (genie === "installed") {
+            process.env[AMBIENT_DATABRICKS_VARIABLE] = "from-the-editor";
+        } else {
+            delete process.env[AMBIENT_DATABRICKS_VARIABLE];
         }
         return base.beforeSession!(config, capabilities, specs);
     },

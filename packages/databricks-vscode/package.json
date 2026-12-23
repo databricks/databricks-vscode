@@ -78,6 +78,7 @@
         "ansi-to-html": "^0.7.2",
         "bcryptjs": "^3.0.3",
         "markdown-it": "15.0.2",
+        "smol-toml": "1.9.0",
         "tinyglobby": "^0.2.17",
         "yaml": "^2.9.1",
         "zod": "^4.3.6"
@@ -842,6 +843,13 @@
                 "icon": "$(link-external)",
                 "category": "Databricks",
                 "enablement": "!databricks.context.host.noGenie"
+            },
+            {
+                "command": "databricks.genie.openInTerminal",
+                "title": "Open Genie Code in terminal",
+                "icon": "$(terminal)",
+                "category": "Databricks",
+                "enablement": "!databricks.context.host.noGenie"
             }
         ],
         "configuration": [
@@ -947,6 +955,10 @@
                 },
                 {
                     "command": "databricks.genie.openInEditor",
+                    "when": "databricks.feature.views.genie"
+                },
+                {
+                    "command": "databricks.genie.openInTerminal",
                     "when": "databricks.feature.views.genie"
                 },
                 {
@@ -1751,6 +1763,11 @@
                     "command": "databricks.genie.openInEditor",
                     "when": "view == genieChatView",
                     "group": "navigation@3"
+                },
+                {
+                    "command": "databricks.genie.openInTerminal",
+                    "when": "view == genieChatView",
+                    "group": "genie@1"
                 }
             ],
             "databricks.cluster.filter": [
