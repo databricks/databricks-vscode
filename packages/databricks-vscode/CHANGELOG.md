@@ -5,6 +5,36 @@
 ### New
 
 - **Start SSH tunnel** on serverless now lets you choose a base environment, such as a Databricks-provided ML environment for CPU or an AI environment for a GPU accelerator. "Default" keeps the environment as before. The step shows only when the workspace lists base environments for the chosen compute.
+- **Run a file with Databricks Connect in one click.** "Run current file with Databricks Connect" and "Debug current file with Databricks Connect" are also in the editor's Run button, next to the Run on Databricks menu, while you're signed in. Pick one there once, and the button runs it in one click from then on, in that workspace. "Debug current file with Databricks Connect" has an icon of its own, so the button shows which of the two it runs.
+- **F5 runs the active file with Databricks Connect.** In a project, F5's list ("Debug: Select and Start Debugging") has "Databricks..." > "Databricks Connect: Current File". Pick it once, and F5 debugs the active file with Databricks Connect from then on, and Ctrl+F5 runs it, without a `launch.json`. Signed out, it asks you to sign in.
+
+### Changed
+
+- A `launch.json` configuration with `"databricks": true` that names no `python` checks the project's Python environment first, as "Debug current file with Databricks Connect" does. When the environment isn't ready, you get the setup instead of an error from the run; when you're signed out, a Sign in button. It then runs on the interpreter that was checked. A configuration that names its `python` (or the older `pythonPath`), or has a `preLaunchTask`, runs as before, without the check.
+
+### Fixed
+
+- A notebook run with Databricks Connect on Python 3.14 starts its `spark` session again. The notebook startup script couldn't read its settings on 3.14.
+
+# Release: v3.4.1
+
+## packages/databricks-vscode
+
+The extension now bundles Databricks CLI 1.32.0. Bundle validation rejects resource keys containing `*`. If you already deployed such a resource, [unbind it before renaming the key and bind it again](https://github.com/databricks/cli/pull/8601) to avoid recreating it.
+
+### Fixed
+
+- Sync and deploy keep the workspace copy of a file when the local file is unreadable or an `.ipynb` notebook contains invalid JSON.
+- Sync no longer overwrites or deletes deployment locks and state files when `workspace.state_path` is inside `workspace.file_path`.
+- Deploy and destroy keep a resource in state when the workspace rejects its deletion, even when deployment history is off.
+- Remote SSH sessions retry the connection for up to 100 seconds when the network is unreachable.
+
+# Release: v3.4.0
+
+## packages/databricks-vscode
+
+### New
+
 - **AI agents can read the extension's state.** In GitHub Copilot's agent mode, the "Get Databricks project state" tool (`#databricksProjectState`) tells the agent which workspace, user and profile this window is signed in with, the bundle project and its target, and the compute code runs on, as the Connection and Project views show them. It also names the Workspace file system and Unity Catalog views when you can open them, so the agent can point you to them. It doesn't contact the workspace, and it never passes on tokens or other credentials. The "Select Databricks bundle target" tool (`#databricksSelectTarget`) lets the agent select another target in the same workspace, as the Project view's picker does; deploying, running and syncing from the extension then use that target. You can turn either tool off in Copilot's tools picker.
 
 ### Fixed

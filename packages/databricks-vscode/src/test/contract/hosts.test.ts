@@ -146,8 +146,9 @@ describe("host contract", () => {
         for (const v of Object.values(views).flat()) {
             check(`view ${v.id}`, v.id, v.when);
         }
-        // Buttons and context menus in a view that does show; the palette follows the enablement.
-        for (const menu of ["view/title", "view/item/context"]) {
+        // Buttons and context menus in a view that does show, and the entries of the editor's Run
+        // button, which a session window shows too; the palette follows the enablement.
+        for (const menu of ["view/title", "view/item/context", "editor/title/run"]) {
             for (const m of menus[menu] ?? []) {
                 const support = m.command === undefined ? undefined : declared.get(m.command);
                 if (support !== undefined && isUnavailable(support)) {

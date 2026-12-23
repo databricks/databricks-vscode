@@ -48,6 +48,19 @@ export async function createSshTunnelServer() {
             case "/api/2.0/secrets/list":
                 body = { secrets: [] };
                 break;
+            case "/api/2.0/secrets/scopes/list":
+                body = {
+                    scopes: [
+                        {
+                            name: "ssh-test-test-cluster-ssh-tunnel-keys",
+                            backend_type: "DATABRICKS",
+                        },
+                    ],
+                };
+                break;
+            case "/api/2.0/secrets/acls/list":
+                body = { items: [{ principal: "ssh-test", permission: "MANAGE" }] };
+                break;
             case "/api/2.0/secrets/get": {
                 const value =
                     url.searchParams.get("key") === "client-private-key"

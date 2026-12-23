@@ -88,6 +88,8 @@ export const host = {
     }[],
     /** Debug configuration providers, by debugger type. */
     debugConfigurationProviders: new Map<string, unknown[]>(),
+    /** Those registered as `DebugConfigurationProviderTriggerKind.Dynamic`, which F5's list asks for configurations. */
+    dynamicDebugConfigurationProviders: new Map<string, unknown[]>(),
     /** The active editor's document, and the active notebook's. */
     activeEditor: undefined as Uri | undefined,
     activeNotebook: undefined as Uri | undefined,
@@ -152,6 +154,7 @@ export const host = {
         this.debugAdapters.clear();
         this.debugSessions.length = 0;
         this.debugConfigurationProviders.clear();
+        this.dynamicDebugConfigurationProviders.clear();
         this.activeEditor = undefined;
         this.activeNotebook = undefined;
         this.notebooks.length = 0;
@@ -353,6 +356,11 @@ export enum StatusBarAlignment {
 export enum QuickPickItemKind {
     Separator = -1,
     Default = 0,
+}
+
+export enum DebugConfigurationProviderTriggerKind {
+    Initial = 1,
+    Dynamic = 2,
 }
 
 export enum InputBoxValidationSeverity {
@@ -825,10 +833,18 @@ export const debug = {
         host.debugAdapters.set(type, factory);
         return disposable(() => host.debugAdapters.delete(type));
     },
-    registerDebugConfigurationProvider(type: string, provider: unknown) {
-        const providers = host.debugConfigurationProviders.get(type) ?? [];
+    registerDebugConfigurationProvider(
+        type: string,
+        provider: unknown,
+        triggerKind: DebugConfigurationProviderTriggerKind = DebugConfigurationProviderTriggerKind.Initial,
+    ) {
+        const registry =
+            triggerKind === DebugConfigurationProviderTriggerKind.Dynamic
+                ? host.dynamicDebugConfigurationProviders
+                : host.debugConfigurationProviders;
+        const providers = registry.get(type) ?? [];
         providers.push(provider);
-        host.debugConfigurationProviders.set(type, providers);
+        registry.set(type, providers);
         return disposable(() => providers.splice(providers.indexOf(provider), 1));
     },
     async startDebugging(

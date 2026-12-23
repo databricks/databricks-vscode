@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_2" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 15.04 16">
+    <defs>
+        <style>.cls-1{fill:#3b3b3b;}.cls-1,.cls-2{stroke-width:0px;}.cls-2{fill:#ff3621;}.cls-3{fill:none;stroke:#ff3621;stroke-width:.5px;stroke-linecap:round;}</style>
+    </defs>
+    <g id="Layer_1-2">
+        <polygon class="cls-1"
+            points="12.44 9.96 13.23 10.42 14.25 9.83 14.25 11.01 15.04 11.46 15.04 8.91 14.65 8.69 12.44 9.96" />
+        <polygon class="cls-1"
+            points="7.52 12.8 .79 8.91 .79 7.54 7.52 11.43 7.52 10.51 .4 6.4 0 6.63 0 9.37 7.52 13.71 7.52 12.8" />
+        <polygon class="cls-1" points="7.52 15.08 .4 10.97 0 11.2 0 11.66 7.52 16 7.52 15.08" />
+        <polygon class="cls-1"
+            points="7.52 8.23 1.19 4.57 7.52 .91 12.67 3.89 13.06 3.66 13.06 3.2 7.52 0 0 4.34 0 4.8 7.52 9.14 7.52 8.23" />
+        <polygon class="cls-1"
+            points="9.27 8.13 14.25 5.26 14.25 6.63 10.46 8.82 11.25 9.27 15.04 7.09 15.04 4.34 15.04 4.34 14.65 4.11 8.48 7.67 9.27 8.13" />
+        <circle class="cls-2" cx="11.4" cy="10.85" r=".6" />
+        <ellipse class="cls-2" cx="11.4" cy="13.55" rx="1.85" ry="2.15" />
+        <path class="cls-3"
+            d="M9.95 12.45 8.85 11.75M9.6 13.55H8.7M9.95 14.65l-1.1.7M12.85 12.45l1.1-.7M13.2 13.55h.9M12.85 14.65l1.1.7" />
+    </g>
+</svg>

@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import type { WorkspaceFolder } from "vscode";
 import {
+    CURRENT_FILE_CONFIGURATION,
+    CurrentFileConfigurationProvider,
     DatabricksDebugConfigurationProvider,
     type DatabricksPythonDebugConfiguration,
+    type DebugConfigurationDeps,
 } from "./DatabricksDebugConfigurationProvider";
 
 const BOOTSTRAP = "/extension/resources/python/dbconnect-bootstrap.py";
@@ -105,5 +110,126 @@ describe("DatabricksDebugConfigurationProvider (RUN-06)", () => {
             undefined,
         );
         expect(resolved).toMatchObject({ program: BOOTSTRAP, args: ["/a.py"], env: {} });
+    });
+});
+
+describe("the run gate, before variables are substituted (RUN-05, RUN-06)", () => {
+    const PYTHON = "/project/.venv/bin/python";
+
+    function gated(gate: DebugConfigurationDeps["gate"]) {
+        return new DatabricksDebugConfigurationProvider({
+            bootstrapPath: BOOTSTRAP,
+            variables: async () => VARIABLES,
+            gate,
+        });
+    }
+
+    it("gates a databricks: true session that names no interpreter, and pins the one the gate checked", async () => {
+        const gate = vi.fn(async () => ({ python: PYTHON }));
+        const resolved = await gated(gate).resolveDebugConfiguration(undefined, {
+            type: "debugpy",
+            name: CURRENT_FILE_CONFIGURATION,
+            request: "launch",
+            databricks: true,
+            program: "${file}",
+        });
+        expect(gate).toHaveBeenCalledOnce();
+        expect(resolved).toMatchObject({ program: "${file}", python: PYTHON });
+    });
+
+    it("stops the launch when the gate stops it", async () => {
+        const resolved = await gated(async () => ({ stop: true })).resolveDebugConfiguration(
+            undefined,
+            { type: "debugpy", name: "x", request: "launch", databricks: true, program: "${file}" },
+        );
+        expect(resolved).toBeUndefined();
+    });
+
+    it("doesn't gate a session that names its interpreter, as the extension's own debug session does", async () => {
+        const gate = vi.fn(async () => ({ stop: true as const }));
+        const configuration = {
+            type: "debugpy",
+            name: "Databricks Connect",
+            request: "launch",
+            databricks: true,
+            program: "/project/a.py",
+            python: PYTHON,
+        };
+        expect(
+            await gated(gate).resolveDebugConfiguration(undefined, { ...configuration }),
+        ).toEqual(configuration);
+        expect(gate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["the deprecated pythonPath", { pythonPath: PYTHON }],
+        ["a preLaunchTask, which VS Code runs after this", { preLaunchTask: "make venv" }],
+    ])("doesn't gate a session with %s", async (_, extra) => {
+        const gate = vi.fn(async () => ({ stop: true as const }));
+        const configuration = {
+            type: "debugpy",
+            name: "x",
+            request: "launch",
+            databricks: true,
+            program: "${file}",
+            ...extra,
+        };
+        expect(
+            await gated(gate).resolveDebugConfiguration(undefined, { ...configuration }),
+        ).toEqual(configuration);
+        expect(gate).not.toHaveBeenCalled();
+    });
+
+    it("leaves other sessions alone, and a databricks: true one as it is without a project session", async () => {
+        const gate = vi.fn(async () => undefined);
+        const other = {
+            type: "debugpy",
+            name: "Python: Current File",
+            request: "launch",
+            program: "/a.py",
+        };
+        expect(await gated(gate).resolveDebugConfiguration(undefined, { ...other })).toEqual(other);
+        expect(gate).not.toHaveBeenCalled();
+        const databricks = { ...other, name: "x", databricks: true };
+        expect(await gated(gate).resolveDebugConfiguration(undefined, { ...databricks })).toEqual(
+            databricks,
+        );
+        expect(gate).toHaveBeenCalledOnce();
+    });
+});
+
+describe("CurrentFileConfigurationProvider (RUN-06)", () => {
+    const ROOT = path.resolve("/work/project");
+    const folder = (fsPath: string) =>
+        ({ uri: { fsPath }, name: path.basename(fsPath), index: 0 }) as unknown as WorkspaceFolder;
+
+    it("offers a debugpy session of the active file with Databricks Connect, for the project's workspace folder", async () => {
+        const provider = new CurrentFileConfigurationProvider(async () => ROOT);
+        for (const f of [ROOT, path.dirname(ROOT)]) {
+            expect(await provider.provideDebugConfigurations(folder(f))).toEqual([
+                {
+                    type: "debugpy",
+                    request: "launch",
+                    name: "Databricks Connect: Current File",
+                    databricks: true,
+                    program: "${file}",
+                    console: "integratedTerminal",
+                    cwd: ROOT,
+                },
+            ]);
+        }
+    });
+
+    it("offers nothing without a project, for another folder, or for the user settings' configurations", async () => {
+        expect(
+            await new CurrentFileConfigurationProvider(
+                async () => undefined,
+            ).provideDebugConfigurations(folder(ROOT)),
+        ).toEqual([]);
+        const provider = new CurrentFileConfigurationProvider(async () => ROOT);
+        for (const other of [path.resolve("/work/other"), `${ROOT}-2`, path.join(ROOT, "src")]) {
+            expect(await provider.provideDebugConfigurations(folder(other))).toEqual([]);
+        }
+        expect(await provider.provideDebugConfigurations(undefined)).toEqual([]);
     });
 });

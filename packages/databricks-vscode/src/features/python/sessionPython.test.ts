@@ -12,7 +12,7 @@ import { FakeMsPython, resolvedEnvironment } from "../../test-support/fakeMsPyth
 import { SERVERLESS_INTERPRETER, SERVERLESS_SESSION } from "../../test-support/sessionEnv";
 import type { LogEntry } from "../../platform/log";
 import { useTempDirs } from "../../test-support/tempDir";
-import { host as vscode } from "../../test-support/vscode";
+import { host as vscode, Uri } from "../../test-support/vscode";
 import { ENV_FILE } from "./EnvFile";
 import { python } from "./index";
 
@@ -87,6 +87,20 @@ describe("Python in a session window", () => {
         expect(vscode.infos).toEqual([]);
         expect(vscode.warnings).toEqual([]);
         expect(vscode.statusBarItems.filter((i) => i.visible)).toEqual([]);
+    });
+
+    it("offers F5 no Databricks Connect configuration: the session's Python runs files itself", async () => {
+        const s = await setup();
+        const [dynamic] = vscode.dynamicDebugConfigurationProviders.get("databricks") as {
+            provideDebugConfigurations(folder: unknown): Promise<unknown[]>;
+        }[];
+        expect(
+            await dynamic!.provideDebugConfigurations({
+                uri: Uri.file(s.root),
+                name: "project",
+                index: 0,
+            }),
+        ).toEqual([]);
     });
 
     describe("the selection's log", () => {

@@ -5,9 +5,9 @@ import { getActionButton } from "./utils/configuration.ts";
 import { dismissNotifications } from "./utils/dismiss-notifications.ts";
 import {
     getResourceSubItems,
-    getResourceViewItem,
     waitForBundleExplorer,
     waitForDeployment,
+    waitForResourceViewItem,
     waitForRunStatus,
 } from "./utils/explorer.ts";
 import { openOutputView } from "./utils/output-view.ts";
@@ -16,7 +16,8 @@ import { openOutputView } from "./utils/output-view.ts";
  * Ported from the frozen suite. The imports differ (the helpers live in
  * several files here), and the DATABRICKS_HOST precondition is dropped,
  * because this harness doesn't set it and the fixtures take the host from
- * the [DEFAULT] profile.
+ * the [DEFAULT] profile. It waits for the pipeline's row instead of reading
+ * it once.
  */
 describe("Deploy and run pipeline", async function () {
     let resourceExplorerView: CustomTreeSection;
@@ -44,12 +45,11 @@ describe("Deploy and run pipeline", async function () {
         await outputView.selectChannel("Databricks Bundle Logs");
         await outputView.clearText();
 
-        const pipelineItem = await getResourceViewItem(
+        const pipelineItem = await waitForResourceViewItem(
             resourceExplorerView,
             "Pipelines",
             pipelineName,
         );
-        assert(pipelineItem, `Pipeline ${pipelineName} not found in resource explorer`);
 
         await pipelineItem.elem.moveTo();
         const deployAndRunButton = await getActionButton(
