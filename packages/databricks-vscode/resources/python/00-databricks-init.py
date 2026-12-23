@@ -1,6 +1,7 @@
 from typing import Any, Union, List
 
 # prevent sum from pyskaprk.sql.functions from shadowing the builtin sum
+import inspect
 import sys
 builtinSum = sys.modules['builtins'].sum
 
@@ -175,7 +176,8 @@ class LocalDatabricksNotebookConfig:
     show_progress: bool = EnvLoader("SPARK_CONNECT_PROGRESS_BAR_ENABLED", default=False)
 
     def __new__(cls):
-        annotations = cls.__dict__['__annotations__']
+        # Python 3.14 evaluates class annotations lazily: they are no longer in the class's __dict__.
+        annotations = inspect.get_annotations(cls)
         for attr in annotations:
             cls.__dict__[attr].transform = annotations[attr]
         return object.__new__(cls)
