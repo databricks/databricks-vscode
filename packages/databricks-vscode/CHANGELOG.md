@@ -4,6 +4,7 @@
 
 ### New
 
+- **Start SSH tunnel** on serverless now lets you choose a base environment, such as a Databricks-provided ML environment for CPU or an AI environment for a GPU accelerator. "Default" keeps the environment as before. The step shows only when the workspace lists base environments for the chosen compute.
 - **Run a file with Databricks Connect in one click.** "Run current file with Databricks Connect" and "Debug current file with Databricks Connect" are also in the editor's Run button, next to the Run on Databricks menu, while you're signed in. Pick one there once, and the button runs it in one click from then on, in that workspace. "Debug current file with Databricks Connect" has an icon of its own, so the button shows which of the two it runs.
 - **F5 runs the active file with Databricks Connect.** In a project, F5's list ("Debug: Select and Start Debugging") has "Databricks..." > "Databricks Connect: Current File". Pick it once, and F5 debugs the active file with Databricks Connect from then on, and Ctrl+F5 runs it, without a `launch.json`. Signed out, it asks you to sign in.
 

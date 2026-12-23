@@ -1,6 +1,8 @@
 import os from "node:os";
 import { commands, env, Uri, window, type Terminal, type TerminalOptions } from "vscode";
+import { listWorkspaceBaseEnvironments } from "../../kernel/cli/commands/environments";
 import {
+    describeSshCompute,
     sshConnectCommandLine,
     sshConnectEnv,
     type SshConnectCompute,
@@ -74,6 +76,13 @@ export class SshTunnel {
             userName: connection.userName,
             createQuickPick: () => (this.deps.factory ?? window).createQuickPick(),
             log: this.deps.log,
+            listBaseEnvironments: (signal) =>
+                listWorkspaceBaseEnvironments(this.deps.kernel.cli, {
+                    env: this.deps.kernel.childEnv({ connection, cli: true }),
+                    // Not in a bundle, as for the terminal: the CLI would load the bundle's target.
+                    cwd: os.tmpdir(),
+                    signal,
+                }),
         });
         if (compute === undefined) {
             throw new CancelledError();
@@ -238,9 +247,7 @@ export class SshTunnel {
         });
         terminal.show();
         terminal.sendText(commandLine);
-        this.deps.log.info(
-            `Started the SSH tunnel on ${compute.kind === "cluster" ? `cluster ${compute.clusterId}` : `serverless${compute.accelerator ? ` (${compute.accelerator})` : ""}`}`,
-        );
+        this.deps.log.info(`Started the SSH tunnel on ${describeSshCompute(compute)}`);
     }
 
     private get platform(): NodeJS.Platform {
