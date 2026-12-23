@@ -6,6 +6,10 @@
 
 - **Genie Code panel (opt-in).** To show it, add `views.genie` to the `databricks.experiments.optInto` setting. A Genie Code view in the secondary side bar, and an editor tab, runs Genie Code CLI's `genie app-server` in the window. It asks you to install or update Genie Code when it's missing or too old. It offers to set Genie up with your Databricks profile, which Genie saves in its config: Unity Gateway's profile for its models when you're signed in to Unity Gateway, and your workspace's for workspace work. Genie's profiles are changed only after you confirm. It shows Genie's replies, commands and edits. You choose Genie's four permission modes and approve edits and commands in the panel, review them in VS Code's diff editor, undo them, and resume earlier conversations. In editors whose side bar can't hold it, such as Cursor, a Genie Code row in Models & AI tools opens it. The panel isn't available in session windows.
 
+### Fixed
+
+- A notebook run with Databricks Connect on Python 3.14 starts its `spark` session again. The notebook startup script couldn't read its settings on 3.14.
+
 # Release: v3.4.1
 
 ## packages/databricks-vscode
