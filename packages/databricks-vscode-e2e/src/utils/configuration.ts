@@ -311,6 +311,67 @@ export async function executeCommandWhenAvailable(command: string) {
 }
 
 /**
+ * Accepts the row of `input` labelled `label` by keyboard, waiting for the
+ * list to show it. `selectQuickPick` is unsafe for two reasons: it clicks the
+ * row, and on CI's 1024px-wide window the input's placeholder tooltip can
+ * take that click; and it presses PageDown until it sees the last row, so on a
+ * list with no rows it never returns. Here an empty or wrong list fails after
+ * `timeout` ms with the placeholder and the labels it showed.
+ */
+export async function acceptQuickPick(input: InputBox, label: string, timeout = 60_000) {
+    let seen: string[] = [];
+    let placeholder = "";
+    await waitUntilSeen(
+        async () => {
+            placeholder = await input.getPlaceHolder();
+            const picks = await input.getQuickPicks();
+            seen = [];
+            let focused = -1;
+            let match = -1;
+            for (const [i, pick] of picks.entries()) {
+                const text = (await pick.getLabel()).trim();
+                seen.push(text);
+                const classes = (await pick.elem.getAttribute("class")) ?? "";
+                if (focused === -1 && classes.split(" ").includes("focused")) {
+                    focused = i;
+                }
+                if (match === -1 && text === label) {
+                    match = i;
+                }
+            }
+            if (match === -1) {
+                return false;
+            }
+            const steps = match - Math.max(focused, 0);
+            for (let i = 0; i < Math.abs(steps); i++) {
+                await browser.keys([steps > 0 ? "ArrowDown" : "ArrowUp"]);
+            }
+            // The list may have changed under the keys: accept only the row asked for.
+            for (const pick of await input.getQuickPicks()) {
+                const classes = (await pick.elem.getAttribute("class")) ?? "";
+                if (classes.split(" ").includes("focused")) {
+                    if ((await pick.getLabel()).trim() !== label) {
+                        return false;
+                    }
+                    await input.confirm();
+                    return true;
+                }
+            }
+            return false;
+        },
+        {
+            timeout,
+            interval: 1_000,
+            timeoutMsg: `The quick pick never offered "${label}"`,
+        },
+        () => {
+            const rows = seen.length > 0 ? seen.map((s) => `"${s}"`).join(", ") : "no rows";
+            return `"${placeholder}" showed ${rows}`;
+        },
+    );
+}
+
+/**
  * Waits until the PROJECT view shows a row labelled `expected` and none
  * labelled `forbidden`. Ported from the old `commonUtils.ts`; labels match
  * exactly here. The Python environment rows wait for ms-python's interpreter,

@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { getBasicBundleConfig, writeRootBundleConfig } from "./utils/bundle-fixtures.ts";
 import {
+    acceptQuickPick,
     executeCommandWhenAvailable,
     waitForInput,
     waitForLogin,
@@ -257,14 +258,9 @@ describe("Debug a file with Databricks Connect", async function () {
                 await browser.executeWorkbench(async (vscode) => {
                     await vscode.commands.executeCommand("workbench.action.debug.selectandstart");
                 });
-                const input = await waitForInput();
-                const labels = await Promise.all(
-                    (await input.getQuickPicks()).map((p) => p.getLabel()),
-                );
-                const databricks = labels.find((l) => l.trim() === "Databricks...");
-                assert(databricks, `F5's list has no "Databricks...": ${labels.join(", ")}`);
-                await input.selectQuickPick(databricks);
-                await (await waitForInput()).selectQuickPick(CURRENT_FILE);
+                await acceptQuickPick(await waitForInput(), "Databricks...", 30_000);
+                // VS Code shows the configurations once the provider has returned them.
+                await acceptQuickPick(await waitForInput(), CURRENT_FILE);
             },
             () =>
                 browser.executeWorkbench(async (vscode) => {
