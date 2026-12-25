@@ -316,6 +316,40 @@ describe("BundleOperations", () => {
         s.service.dispose();
     });
 
+    it("keeps the cluster each deploy was queued with when the compute changes while busy", async () => {
+        const s = setup();
+        await s.ready();
+        await s.project.saveOverrides({ clusterId: "c-1", useClusterOverride: true });
+        await s.settleUntil(() => expect(s.bundleCalls()).toEqual(["validate"]));
+        const gate = deferred();
+        s.runner.on(["bundle", "deploy"], async () => {
+            await gate.promise;
+            return {};
+        });
+
+        const running = s.operations.deploy();
+        const queued = s.operations.deploy();
+        await vi.waitFor(() =>
+            expect(s.runner.calls.filter((c) => c.args[1] === "deploy")).toHaveLength(1),
+        );
+        // "Configure compute" saves another cluster while the deploys hold the queue.
+        expect(s.operations.busy.value).toBe(true);
+        await s.project.saveOverrides({ clusterId: "c-2" });
+        await vi.waitFor(() => expect(s.project.snapshot.value.overrides?.clusterId).toBe("c-2"));
+        const after = s.operations.deploy();
+
+        gate.resolve();
+        const targets = await Promise.all([running, queued, after]);
+        expect(targets.map((t) => t.clusterId)).toEqual(["c-1", "c-1", "c-2"]);
+        const deploys = s.runner.calls.filter((c) => c.args[1] === "deploy");
+        expect(deploys.map((c) => c.options.env?.DATABRICKS_CLUSTER_ID)).toEqual([
+            "c-1",
+            "c-1",
+            "c-2",
+        ]);
+        s.service.dispose();
+    });
+
     it("destroys with --auto-approve, and writes the old lines", async () => {
         const s = setup();
         await s.ready();
