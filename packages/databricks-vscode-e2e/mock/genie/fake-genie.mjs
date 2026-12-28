@@ -20,6 +20,46 @@ if (command === "--version") {
     console.log("genie 0.6.0");
     process.exit(0);
 }
+if (command === "-p") {
+    terminalApp();
+    // The app-server below doesn't start: the terminal app runs until its terminal closes.
+    await new Promise(() => {});
+}
+
+/**
+ * `genie -p <layer>`: Genie's terminal app, as "Open Genie Code in terminal" starts it. It logs one line,
+ * `{"terminal": …}`, with what it was started with: its arguments, folder, the names of the `DATABRICKS_*` and
+ * `BUNDLE_VAR_*` variables it got (and the config file's path), the terminal variables, and the layer's text in
+ * GENIE_HOME (or ~/.genie). Then it waits as the real app does, and logs what is typed into it, until the terminal
+ * closes.
+ */
+function terminalApp() {
+    const home = process.env.GENIE_HOME || path.join(process.env.HOME ?? "", ".genie");
+    const layer = path.join(home, `${process.argv[3]}.config.toml`);
+    const names = Object.keys(process.env).filter(
+        (name) => name.toUpperCase().startsWith("DATABRICKS_") || name.startsWith("BUNDLE_VAR_"),
+    );
+    const log = process.env.FAKE_GENIE_LOG;
+    const record = (entry) => {
+        if (log !== undefined) {
+            fs.appendFileSync(log, `${JSON.stringify(entry)}\n`);
+        }
+    };
+    record({
+        terminal: {
+            argv: process.argv.slice(2),
+            cwd: process.cwd(),
+            variables: names.sort(),
+            configFile: process.env.DATABRICKS_CONFIG_FILE,
+            termProgram: process.env.TERM_PROGRAM,
+            colorTerm: process.env.COLORTERM,
+            layer: fs.existsSync(layer) ? fs.readFileSync(layer, "utf8") : null,
+        },
+    });
+    process.stdout.write("Genie Code (the mock's terminal app)\r\n");
+    process.stdin.on("data", (data) => record({ typed: data.toString() }));
+    process.stdin.on("end", () => process.exit(0));
+}
 if (command !== "app-server") {
     console.error(`fake genie: unknown command "${command ?? ""}"`);
     process.exit(2);

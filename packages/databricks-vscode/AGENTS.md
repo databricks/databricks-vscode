@@ -135,6 +135,11 @@ obvious from the name:
   `ok`), and the parsing of the messages the panel reads
   (`protocol.ts`). No `vscode`. A feature that needs the session creates one
   and disposes it; approvals are answered through it, never left waiting.
+  `layer.ts` is Genie's config layer for the window's profiles,
+  `$GENIE_HOME/databricks-vscode.config.toml`, which `genie -p databricks-vscode`
+  reads over the user's `config.toml` without changing it: a whole provider and
+  the default workspace, merged into what Genie saved there itself (folder trust,
+  its TUI's flags), which is kept.
 - `features/genie/`: the Genie Code panel, opt-in (`views.genie` in `databricks.experiments.optInto`): off, its views and commands are hidden by `SHOW_GENIE_VIEW`, nothing is detected or started, and turning it off ends the session (`GenieChat.endSession`). `chat.ts` is the controller, which
   has no `vscode` import: the editor's parts come in through
   `GenieEnvironment` (`index.ts` builds it). Its setup offers a card for the
@@ -163,6 +168,12 @@ obvious from the name:
   `platform/editor.ts`, as in Cursor), `index.ts` adds a Genie Code row to
   Models & AI tools (`GenieSection.ts`) that reveals the view, which such an
   editor shows in the Explorer.
+  `terminal.ts` is "Open Genie Code in terminal": it writes the layer and starts
+  `genie -p databricks-vscode` as a terminal's process, in the window's folder,
+  with `genieTerminalEnv` and `strictEnv`, so no extension's environment
+  collection reaches Genie, and hidden until shown, so the Python extension
+  doesn't type its activation into Genie's prompt. It is separate from the
+  panel's session.
 
 ## Compatibility with the old extension
 

@@ -26,14 +26,42 @@ export interface Sent {
     readonly result?: { readonly decision?: string };
 }
 
-export async function sent(): Promise<Sent[]> {
+/** What the fake's terminal app (`genie -p <layer>`) logged when it started: see mock/genie/fake-genie.mjs. */
+export interface TerminalLaunch {
+    readonly argv: string[];
+    readonly cwd: string;
+    /** The names of the `DATABRICKS_*` and `BUNDLE_VAR_*` variables it got. */
+    readonly variables: string[];
+    readonly configFile?: string;
+    readonly termProgram?: string;
+    readonly colorTerm?: string;
+    /** The layer's text in Genie's config folder, or null when there was none. */
+    readonly layer: string | null;
+}
+
+/** The fake's log as entries: the messages the extension sent, its terminal app's starts, and what was typed into it. */
+async function logEntries(): Promise<(Sent & { terminal?: TerminalLaunch; typed?: string })[]> {
     const log = process.env.FAKE_GENIE_LOG;
     assert(log, "FAKE_GENIE_LOG isn't set: run this spec through wdio.mock.conf.ts");
     const text = await fs.readFile(log, "utf8").catch(() => "");
     return text
         .split("\n")
         .filter((line) => line.trim() !== "")
-        .map((line) => JSON.parse(line) as Sent);
+        .map((line) => JSON.parse(line) as Sent & { terminal?: TerminalLaunch; typed?: string });
+}
+
+/** Each start of the fake's terminal app, in order. */
+export async function terminalLaunches(): Promise<TerminalLaunch[]> {
+    return (await logEntries()).flatMap((e) => (e.terminal !== undefined ? [e.terminal] : []));
+}
+
+/** What was typed into the fake's terminal app, line by line. */
+export async function typedIntoTerminal(): Promise<string[]> {
+    return (await logEntries()).flatMap((e) => (e.typed !== undefined ? [e.typed] : []));
+}
+
+export async function sent(): Promise<Sent[]> {
+    return (await logEntries()).filter((e) => e.terminal === undefined && e.typed === undefined);
 }
 
 /** The Genie Code page: the side bar view's webview, found by its title. */

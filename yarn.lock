@@ -5450,6 +5450,7 @@ __metadata:
     bcryptjs: "npm:^3.0.3"
     dependency-cruiser: "npm:^18.5.0"
     markdown-it: "npm:15.0.2"
+    smol-toml: "npm:1.9.0"
     tinyglobby: "npm:^0.2.17"
     typescript: "npm:^7.0.2"
     vitest: "npm:^4.1.9"
@@ -10191,7 +10192,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"smol-toml@npm:^1.8.0":
+"smol-toml@npm:1.9.0, smol-toml@npm:^1.8.0":
   version: 1.9.0
   resolution: "smol-toml@npm:1.9.0"
   checksum: 10c0/9a15a7560e15d050961f12cffab502f8b42af9d9e4713218181d10d3bda5e0265c4c81a92d6877e7d4e73145fc44d7fbc7cce997d9317b855fea974fc3bbc238

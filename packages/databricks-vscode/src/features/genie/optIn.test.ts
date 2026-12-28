@@ -75,6 +75,7 @@ describe("Genie Code's opt-in (views.genie)", () => {
             "databricks.genie.newConversation",
             "databricks.genie.conversations",
             "databricks.genie.openInEditor",
+            "databricks.genie.openInTerminal",
         ]) {
             await commands.executeCommand(id);
         }
@@ -82,10 +83,11 @@ describe("Genie Code's opt-in (views.genie)", () => {
             expect.stringContaining("views.genie"),
             expect.stringContaining("views.genie"),
             expect.stringContaining("views.genie"),
+            expect.stringContaining("views.genie"),
         ]);
     });
 
-    it("hides the view and the three commands behind the key, and offers the value in the manifest", () => {
+    it("hides the view and the four commands behind the key, and offers the value in the manifest", () => {
         const manifest = JSON.parse(
             fs.readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"),
         ) as {
@@ -102,6 +104,7 @@ describe("Genie Code's opt-in (views.genie)", () => {
             "databricks.genie.newConversation",
             "databricks.genie.conversations",
             "databricks.genie.openInEditor",
+            "databricks.genie.openInTerminal",
         ]) {
             expect(commandPalette).toContainEqual(
                 expect.objectContaining({ command, when: SHOW_GENIE_VIEW.name }),
