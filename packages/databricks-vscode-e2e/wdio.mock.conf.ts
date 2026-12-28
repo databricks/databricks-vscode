@@ -166,7 +166,7 @@ export const config: WebdriverIO.Config = {
             delete process.env.FAKE_GENIE_REFUSE_FILE;
         }
         if (genie === "missing" || withFake) {
-            // Only the spec's own Genie may answer here. A `genie` on the PATH, in ~/.local/bin (the home) or in
+            // Only the spec's own Genie may answer here. A `genie` on the PATH, in ~/.local/bin or ~/.genie (the home) or in
             // GENIE_INSTALL_DIR would be found first, and it is the user's real one on a machine that has it, which
             // the mock suite must never run. So the PATH drops every folder that holds a `genie`, the home is a fresh,
             // empty one, GENIE_INSTALL_DIR an empty folder, and GENIE_HOME unset, so Genie's config is the fake's own, not

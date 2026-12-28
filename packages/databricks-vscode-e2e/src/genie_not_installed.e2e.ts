@@ -9,7 +9,7 @@ import { waitUntilSeen } from "./utils/wait.ts";
 
 /*
  * The Genie Code panel when `genie` isn't installed. This window's PATH is the machine's, and the spec fails if a
- * `genie` is found on it, in GENIE_INSTALL_DIR or in ~/.local/bin: the state can't be shown with one there. The
+ * `genie` is found on it, in GENIE_INSTALL_DIR, in ~/.local/bin or in ~/.genie: the state can't be shown with one there. The
  * window has no fake genie (wdio.mock.conf.ts), so the panel shows the install command and the docs link. The mock's
  * genie is a POSIX shell script, as the mock suite is, so this spec runs where that suite does.
  */
@@ -19,12 +19,13 @@ const DOCS_TEXT = "Genie Code CLI documentation";
 const SCREENSHOTS =
     process.env.GENIE_SCREENSHOTS ?? path.join(os.tmpdir(), "databricks-vscode-e2e", "genie");
 
-/** The `genie` files this window could find: on the PATH, in GENIE_INSTALL_DIR, in ~/.local/bin. */
+/** The `genie` files this window could find: on the PATH, in GENIE_INSTALL_DIR, in ~/.local/bin, in ~/.genie. */
 async function genieFiles(): Promise<string[]> {
     const dirs = [
         ...(process.env.PATH ?? "").split(path.delimiter),
         process.env.GENIE_INSTALL_DIR ?? "",
         path.join(os.homedir(), ".local", "bin"),
+        path.join(os.homedir(), ".genie", "packages", "standalone", "current", "bin"),
     ].filter((dir) => dir !== "");
     const found: string[] = [];
     for (const dir of dirs) {

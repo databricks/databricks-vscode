@@ -20,7 +20,7 @@ export const GENIE_INSTALL_COMMAND_WINDOWS =
     "irm https://github.com/databricks/genie-code-cli/releases/latest/download/install.ps1 | iex";
 
 export type GenieDetection =
-    /** No `genie` on the PATH, in `GENIE_INSTALL_DIR` or in `~/.local/bin`. */
+    /** No `genie` in any of the places `detectGenie` looks. */
     | { readonly status: "notInstalled" }
     | { readonly status: "tooOld"; readonly path: string; readonly version: string }
     | { readonly status: "ready"; readonly path: string; readonly version: string }
@@ -42,23 +42,31 @@ export interface GenieLocations {
     installDir?: string;
     /** The user's home folder: `~/.local/bin` is where the install script puts `genie` by default. */
     home: string;
+    /** `GENIE_HOME`, Genie's own folder, when set; `~/.genie` otherwise. */
+    genieHome?: string;
     /** The binary's file name: `genie`, or `genie.exe` on Windows. */
     executable: string;
     /** Joins a folder and a file name for this platform. */
     join(dir: string, name: string): string;
 }
 
-/** Looks for `genie`: on the PATH, then in `GENIE_INSTALL_DIR`, then in `~/.local/bin`. */
+/**
+ * Looks for `genie`: on the PATH, then in `GENIE_INSTALL_DIR`, then in `~/.local/bin`, then where the install scripts
+ * keep the binary itself, `<GENIE_HOME>/packages/standalone/current/bin`. On Windows that last one is the only
+ * `genie.exe`: the `genie` the script puts on the PATH there is a `genie.cmd` launcher, and a `.cmd` file can't be
+ * started without a shell.
+ */
 export async function detectGenie(locations: GenieLocations): Promise<GenieDetection> {
+    const join = (dir: string, ...names: string[]) =>
+        names.reduce((joined, name) => locations.join(joined, name), dir);
+    const genieHome = locations.genieHome ?? join(locations.home, ".genie");
     const found = await firstFound(locations, [
         locations.executable,
         ...(locations.installDir === undefined
             ? []
-            : [locations.join(locations.installDir, locations.executable)]),
-        locations.join(
-            locations.join(locations.join(locations.home, ".local"), "bin"),
-            locations.executable,
-        ),
+            : [join(locations.installDir, locations.executable)]),
+        join(locations.home, ".local", "bin", locations.executable),
+        join(genieHome, "packages", "standalone", "current", "bin", locations.executable),
     ]);
     if (found === undefined) {
         return { status: "notInstalled" };
