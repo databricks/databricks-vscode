@@ -48,7 +48,7 @@ describe("detectGenie", () => {
         expect(found).toEqual({ status: "ready", path: "/opt/genie/genie", version: "0.7.1" });
     });
 
-    it("looks in ~/.local/bin, where the install script puts it, last", async () => {
+    it("looks in ~/.local/bin, where the install script puts it", async () => {
         const found = await detectGenie(
             locations({ "/home/me/.local/bin/genie": { kind: "ok", output: "genie 0.6.2" } }),
         );
@@ -57,6 +57,53 @@ describe("detectGenie", () => {
             path: "/home/me/.local/bin/genie",
             version: "0.6.2",
         });
+    });
+
+    it("looks for the install script's own binary in ~/.genie, the only genie.exe on Windows", async () => {
+        const binary = "C:\\Users\\me\\.genie\\packages\\standalone\\current\\bin\\genie.exe";
+        const found = await detectGenie(
+            locations(
+                // The launcher the script puts on the PATH is genie.cmd, so "genie.exe" isn't found there.
+                { [binary]: { kind: "ok", output: "genie 0.6.0" } },
+                {
+                    home: "C:\\Users\\me",
+                    executable: "genie.exe",
+                    join: (dir, name) => `${dir}\\${name}`,
+                },
+            ),
+        );
+        expect(found).toEqual({ status: "ready", path: binary, version: "0.6.0" });
+    });
+
+    it("looks for that binary in GENIE_HOME when it is set", async () => {
+        const found = await detectGenie(
+            locations(
+                {
+                    "/data/genie/packages/standalone/current/bin/genie": {
+                        kind: "ok",
+                        output: "genie 0.6.0",
+                    },
+                },
+                { genieHome: "/data/genie" },
+            ),
+        );
+        expect(found).toMatchObject({
+            status: "ready",
+            path: "/data/genie/packages/standalone/current/bin/genie",
+        });
+    });
+
+    it("prefers ~/.local/bin to the binary it links to", async () => {
+        const found = await detectGenie(
+            locations({
+                "/home/me/.local/bin/genie": { kind: "ok", output: "genie 0.6.0" },
+                "/home/me/.genie/packages/standalone/current/bin/genie": {
+                    kind: "ok",
+                    output: "genie 0.6.0",
+                },
+            }),
+        );
+        expect(found).toMatchObject({ path: "/home/me/.local/bin/genie" });
     });
 
     it("says it is not installed when none of the places has it", async () => {

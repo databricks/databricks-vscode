@@ -45,6 +45,7 @@ export function genieLocations(
     options: {
         readonly home: string;
         readonly installDir?: string;
+        readonly genieHome?: string;
         readonly platform: NodeJS.Platform;
         readonly exists: (path: string) => boolean;
         readonly join: (dir: string, name: string) => string;
@@ -55,6 +56,7 @@ export function genieLocations(
         exists: options.exists,
         home: options.home,
         ...(options.installDir !== undefined ? { installDir: options.installDir } : {}),
+        ...(options.genieHome !== undefined ? { genieHome: options.genieHome } : {}),
         executable: options.platform === "win32" ? "genie.exe" : "genie",
         join: options.join,
     };

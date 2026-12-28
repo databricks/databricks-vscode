@@ -18,7 +18,7 @@ async function shownContextMenu(): Promise<WebdriverIO.Element | undefined> {
 }
 
 /** Closes the menu on screen, if any: an open menu covers the page and intercepts clicks. */
-export async function closeShownContextMenu(): Promise<void> {
+async function closeShownContextMenu(): Promise<void> {
     if ((await shownContextMenu()) === undefined) {
         return;
     }
@@ -30,9 +30,7 @@ export async function closeShownContextMenu(): Promise<void> {
 }
 
 /** Waits for a context menu to show, and returns it, or undefined after `timeout` ms. */
-export async function waitForShownContextMenu(
-    timeout = 5_000,
-): Promise<WebdriverIO.Element | undefined> {
+async function waitForShownContextMenu(timeout = 5_000): Promise<WebdriverIO.Element | undefined> {
     let menu: WebdriverIO.Element | undefined;
     await browser
         .waitUntil(
@@ -44,6 +42,90 @@ export async function waitForShownContextMenu(
         )
         .catch(() => false);
     return menu;
+}
+
+/** A shown menu's entries, in order, without its separators. */
+async function menuEntries(menu: WebdriverIO.Element): Promise<WebdriverIO.Element[]> {
+    const entries: WebdriverIO.Element[] = [];
+    for (const item of await menu.$$(".action-label").getElements()) {
+        if ((await item.getText()).trim() !== "") {
+            entries.push(item);
+        }
+    }
+    return entries;
+}
+
+/**
+ * The entries of the menu behind an editor title action, such as "Run on
+ * Databricks" or the dropdown of VS Code's Run button, "Run or Debug...":
+ * `action` is the start of its `aria-label`. Waits for the editor to show the
+ * action, and closes the menu again.
+ */
+export async function editorTitleMenuEntries(action: string): Promise<string[]> {
+    let labels: string[] = [];
+    await browser.waitUntil(
+        async () => {
+            const menu = await openEditorTitleMenu(action);
+            if (menu === undefined) {
+                return false;
+            }
+            labels = await Promise.all(
+                (await menuEntries(menu)).map(async (e) => (await e.getText()).trim()),
+            );
+            await closeShownContextMenu();
+            return labels.length > 0;
+        },
+        {
+            timeout: 30_000,
+            interval: 1_000,
+            timeoutMsg: `The editor has no "${action}" menu`,
+        },
+    );
+    return labels;
+}
+
+/** Runs `entry` of the menu behind an editor title action (see `editorTitleMenuEntries`). */
+export async function clickEditorTitleMenuEntry(action: string, entry: string): Promise<void> {
+    let seen: string[] = [];
+    await browser.waitUntil(
+        async () => {
+            const menu = await openEditorTitleMenu(action);
+            if (menu === undefined) {
+                return false;
+            }
+            const entries = await menuEntries(menu);
+            seen = await Promise.all(entries.map(async (e) => (await e.getText()).trim()));
+            const index = seen.indexOf(entry);
+            if (index < 0) {
+                await closeShownContextMenu();
+                return false;
+            }
+            await entries[index]!.click();
+            return true;
+        },
+        {
+            timeout: 30_000,
+            interval: 1_000,
+            timeoutMsg: `The editor's "${action}" menu has no "${entry}"`,
+        },
+    );
+}
+
+/**
+ * Opens the menu behind an editor title action, or resolves with undefined
+ * while the editor doesn't show it. An open menu covers the editor's
+ * actions, so a click would be intercepted: any menu shown is closed first.
+ * The editor's actions carry their names in `aria-label`: VS Code no longer
+ * sets the `title` that the service's `getAction` reads.
+ */
+async function openEditorTitleMenu(action: string): Promise<WebdriverIO.Element | undefined> {
+    await closeShownContextMenu();
+    const button = $(`.editor-actions a.action-label[aria-label^="${action}"]`);
+    if (!(await button.isExisting())) {
+        return undefined;
+    }
+    await button.click();
+    return waitForShownContextMenu();
 }
 
 /** The text of the tree's focused row, or undefined when no row of `target`'s tree has focus. */

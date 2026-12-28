@@ -213,6 +213,9 @@ function genericLocations(
     return genieLocations(processes, env, {
         home: os.homedir(),
         ...(env.GENIE_INSTALL_DIR !== undefined ? { installDir: env.GENIE_INSTALL_DIR } : {}),
+        ...(env.GENIE_HOME !== undefined && env.GENIE_HOME !== ""
+            ? { genieHome: env.GENIE_HOME }
+            : {}),
         platform: process.platform,
         exists: existsSync,
         join: (dir, name) => path.join(dir, name),
