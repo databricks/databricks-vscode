@@ -259,8 +259,8 @@ describe("Debug a file with Databricks Connect", async function () {
                     await vscode.commands.executeCommand("workbench.action.debug.selectandstart");
                 });
                 await acceptQuickPick(await waitForInput(), "Databricks...", 30_000);
-                // VS Code shows the configurations once the provider has returned them.
-                await acceptQuickPick(await waitForInput(), CURRENT_FILE);
+                // VS Code shows the configurations once the provider has returned them, busy until then.
+                await acceptQuickPick(await waitForInput(60_000), CURRENT_FILE);
             },
             () =>
                 browser.executeWorkbench(async (vscode) => {

@@ -32,7 +32,7 @@ export async function getActionButton(
     return undefined;
 }
 
-export async function waitForInput() {
+export async function waitForInput(timeout = 10_000) {
     const workbench = await browser.getWorkbench();
     let input: InputBox | undefined;
     await browser.waitUntil(
@@ -45,7 +45,7 @@ export async function waitForInput() {
             }
             return false;
         },
-        { timeout: 10000 },
+        { timeout, timeoutMsg: `The quick input stayed busy for ${timeout / 1000}s` },
     );
     return input!;
 }
@@ -321,11 +321,15 @@ export async function executeCommandWhenAvailable(command: string) {
 export async function acceptQuickPick(input: InputBox, label: string, timeout = 60_000) {
     let seen: string[] = [];
     let placeholder = "";
+    let offered = false;
     await waitUntilSeen(
         async () => {
+            // Reset first: a hidden widget throws below, and the message mustn't show an earlier poll.
+            seen = [];
+            placeholder = "";
+            offered = false;
             placeholder = await input.getPlaceHolder();
             const picks = await input.getQuickPicks();
-            seen = [];
             let focused = -1;
             let match = -1;
             for (const [i, pick] of picks.entries()) {
@@ -342,6 +346,7 @@ export async function acceptQuickPick(input: InputBox, label: string, timeout = 
             if (match === -1) {
                 return false;
             }
+            offered = true;
             const steps = match - Math.max(focused, 0);
             for (let i = 0; i < Math.abs(steps); i++) {
                 await browser.keys([steps > 0 ? "ArrowDown" : "ArrowUp"]);
@@ -362,11 +367,12 @@ export async function acceptQuickPick(input: InputBox, label: string, timeout = 
         {
             timeout,
             interval: 1_000,
-            timeoutMsg: `The quick pick never offered "${label}"`,
+            timeoutMsg: `The quick pick didn't accept "${label}"`,
         },
         () => {
             const rows = seen.length > 0 ? seen.map((s) => `"${s}"`).join(", ") : "no rows";
-            return `"${placeholder}" showed ${rows}`;
+            const why = offered ? "offered it but couldn't focus it" : "never offered it";
+            return `"${placeholder}" ${why}; it showed ${rows}`;
         },
     );
 }
