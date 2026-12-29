@@ -1,12 +1,11 @@
 import assert from "node:assert";
 import type { CustomTreeSection } from "wdio-vscode-service";
 import { createProjectWithJob, getUniqueResourceName } from "./utils/bundle-fixtures.ts";
-import { getActionButton } from "./utils/configuration.ts";
 import { dismissNotifications } from "./utils/dismiss-notifications.ts";
 import {
+    clickResourceAction,
     waitForBundleExplorer,
     waitForDeployment,
-    waitForResourceViewItem,
     waitForRunStatus,
 } from "./utils/explorer.ts";
 import { openOutputView } from "./utils/output-view.ts";
@@ -48,15 +47,12 @@ describe("Deploy and run job", async function () {
         await outputView.selectChannel("Databricks Bundle Logs");
         await outputView.clearText();
 
-        const jobItem = await waitForResourceViewItem(resourceExplorerView, "Jobs", jobName);
-
-        await jobItem.elem.moveTo();
-        const deployAndRunButton = await getActionButton(
-            jobItem,
+        await clickResourceAction(
+            resourceExplorerView,
+            "Jobs",
+            jobName,
             "Deploy the bundle and run the job",
         );
-        assert(deployAndRunButton, "Deploy and run button not found");
-        await deployAndRunButton.click();
 
         await waitForDeployment();
 

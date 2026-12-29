@@ -1,13 +1,12 @@
 import assert from "node:assert";
 import type { CustomTreeSection, TreeItem } from "wdio-vscode-service";
 import { createProjectWithPipeline } from "./utils/bundle-fixtures.ts";
-import { getActionButton } from "./utils/configuration.ts";
 import { dismissNotifications } from "./utils/dismiss-notifications.ts";
 import {
+    clickResourceAction,
     getResourceSubItems,
     waitForBundleExplorer,
     waitForDeployment,
-    waitForResourceViewItem,
     waitForRunStatus,
 } from "./utils/explorer.ts";
 import { openOutputView } from "./utils/output-view.ts";
@@ -45,19 +44,12 @@ describe("Deploy and run pipeline", async function () {
         await outputView.selectChannel("Databricks Bundle Logs");
         await outputView.clearText();
 
-        const pipelineItem = await waitForResourceViewItem(
+        await clickResourceAction(
             resourceExplorerView,
             "Pipelines",
             pipelineName,
-        );
-
-        await pipelineItem.elem.moveTo();
-        const deployAndRunButton = await getActionButton(
-            pipelineItem,
             "Deploy the bundle and run the pipeline",
         );
-        assert(deployAndRunButton, "Deploy and run button not found");
-        await deployAndRunButton.click();
 
         await waitForDeployment();
 
