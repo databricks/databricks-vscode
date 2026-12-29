@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import type { CustomTreeSection } from "wdio-vscode-service";
-import { waitForLogin } from "./configuration.ts";
+import { getActionButton, waitForLogin } from "./configuration.ts";
 import { dismissNotifications } from "./dismiss-notifications.ts";
 import { getViewSection, waitForGroup } from "./view.ts";
 
@@ -57,6 +57,48 @@ export async function waitForResourceViewItem(
         );
     }
     return found!;
+}
+
+function isStaleElementError(error: unknown): boolean {
+    return error instanceof Error && /stale element/i.test(`${error.name} ${error.message}`);
+}
+
+/**
+ * Hovers the `resourceType` row for `resourceName` and clicks its inline
+ * action `label`. The view redraws its rows when the bundle's deployed state
+ * loads, as right after login, which detaches a row read moments earlier. A
+ * click on a detached element never reaches VS Code, so reading the row again
+ * and retrying can't run the action twice.
+ */
+export async function clickResourceAction(
+    resourceExplorer: CustomTreeSection,
+    resourceType: "Jobs" | "Pipelines",
+    resourceName: string,
+    label: string,
+    attempts = 5,
+) {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            const item = await waitForResourceViewItem(
+                resourceExplorer,
+                resourceType,
+                resourceName,
+            );
+            await item.elem.moveTo();
+            const button = await getActionButton(item, label);
+            assert(button, `"${label}" button not found on ${resourceName}`);
+            await button.click();
+            return;
+        } catch (e) {
+            if (!isStaleElementError(e) || attempt >= attempts) {
+                throw e;
+            }
+            console.log(
+                `"${label}" on ${resourceName} went stale (attempt ${attempt} of ${attempts}), retrying`,
+            );
+            await browser.pause(1_000);
+        }
+    }
 }
 
 export async function geTaskViewItem(
