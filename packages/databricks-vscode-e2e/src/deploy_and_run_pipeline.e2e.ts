@@ -21,6 +21,7 @@ import { openOutputView } from "./utils/output-view.ts";
 describe("Deploy and run pipeline", async function () {
     let resourceExplorerView: CustomTreeSection;
     let pipelineName: string;
+    let schema: string;
 
     // Long timeout, as the pipeline will be waiting for its cluster to start
     this.timeout(20 * 60 * 1000);
@@ -31,7 +32,7 @@ describe("Deploy and run pipeline", async function () {
             "TEST_DEFAULT_CLUSTER_ID env var doesn't exist",
         );
         assert(process.env.WORKSPACE_PATH, "WORKSPACE_PATH env var doesn't exist");
-        pipelineName = await createProjectWithPipeline(process.env.WORKSPACE_PATH);
+        ({ pipelineName, schema } = await createProjectWithPipeline(process.env.WORKSPACE_PATH));
         await dismissNotifications();
     });
 
@@ -88,11 +89,9 @@ describe("Deploy and run pipeline", async function () {
         assert(
             labels.includes("Dataset 'test_table' defined as MATERIALIZED_VIEW.") ||
                 labels.includes(
-                    "Dataset `vscode_integration_test`.`test_table` defined as MATERIALIZED_VIEW.",
+                    `Dataset \`${schema}\`.\`test_table\` defined as MATERIALIZED_VIEW.`,
                 ) ||
-                labels.includes(
-                    "Flow `vscode_integration_test`.`test_table` defined as MATERIALIZED_VIEW.",
-                ),
+                labels.includes(`Flow \`${schema}\`.\`test_table\` defined as MATERIALIZED_VIEW.`),
             "test_table item not found",
         );
     });
@@ -121,7 +120,7 @@ describe("Deploy and run pipeline", async function () {
         assert.strictEqual(datasets.length, 2);
         assert.strictEqual(datasets[0].label, "test_view");
         assert.strictEqual(datasets[0].description, "view");
-        assert.strictEqual(datasets[1].label, "vscode_integration_test.test_table");
+        assert.strictEqual(datasets[1].label, `${schema}.test_table`);
         assert.strictEqual(datasets[1].description, "");
     });
 
@@ -131,7 +130,7 @@ describe("Deploy and run pipeline", async function () {
             "Pipelines",
             pipelineName,
             "Datasets",
-            "vscode_integration_test.test_table",
+            `${schema}.test_table`,
         );
         assert.strictEqual(schemaItems.length, 1);
         assert.strictEqual(await schemaItems[0].getLabel(), "1");

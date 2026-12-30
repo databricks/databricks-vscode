@@ -133,6 +133,16 @@ export async function getResourceSubItems(
     );
 }
 
+/** The run row's statuses while a run is under way (`SimplifiedRunState`). */
+const ACTIVE_RUN_STATUSES = new Set(["Pending", "Running", "Terminating", "Cancelling"]);
+/** The statuses a run that has ended can't leave. */
+const FINAL_RUN_STATUSES = new Set(["Success", "Failed", "Skipped", "Cancelled", "Terminated"]);
+
+/**
+ * Waits for the run row to show `successLabel`. Once the row has shown the
+ * run under way, another final status fails at once rather than at `timeout`:
+ * the row may show the previous run's status before it picks the new one up.
+ */
 export async function waitForRunStatus(
     resourceExplorerView: CustomTreeSection,
     resourceType: "Jobs" | "Pipelines",
@@ -141,6 +151,8 @@ export async function waitForRunStatus(
     timeout: number = 120_000,
 ) {
     console.log("Waiting for run to finish");
+    let sawActive = false;
+    let ended: string | undefined;
     await browser.waitUntil(
         async () => {
             const item = await getResourceViewItem(
@@ -162,7 +174,19 @@ export async function waitForRunStatus(
             const description = await runStatusItem.getDescription();
             console.log(`Run status: ${description}`);
 
-            return description === successLabel;
+            if (description === successLabel) {
+                return true;
+            }
+            if (description === undefined) {
+                return false;
+            }
+            if (ACTIVE_RUN_STATUSES.has(description)) {
+                sawActive = true;
+            } else if (sawActive && FINAL_RUN_STATUSES.has(description)) {
+                ended = description;
+                return true;
+            }
+            return false;
         },
         {
             timeout,
@@ -170,6 +194,9 @@ export async function waitForRunStatus(
             timeoutMsg: `The run status didn't reach success within ${timeout}ms`,
         },
     );
+    if (ended !== undefined) {
+        throw new Error(`The run ended as ${ended}, not ${successLabel}`);
+    }
 }
 
 export async function waitForDeployment() {
