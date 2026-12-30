@@ -59,6 +59,8 @@ const ENVIRONMENT_KEY = "js_sdk_job_run_environment";
  * should show its first failure at once, and a script may not be safe to run twice.
  */
 const NO_AUTO_OPTIMIZATION = { disableAutoOptimization: true } as const;
+/** The serverless environment version a Python file runs on when none was chosen: the CLI's serverless default. */
+const DEFAULT_ENVIRONMENT_VERSION = "5";
 /** Where the run can't go further. */
 const TERMINAL = ["TERMINATED", "SKIPPED", "INTERNAL_ERROR"];
 
@@ -83,11 +85,16 @@ export function notebookSubmission(
     return { tasks: [task] };
 }
 
-/** The one-time run that runs a Python file; serverless, it gets an environment, as before. */
+/**
+ * The one-time run that runs a Python file; serverless, it gets an environment on
+ * `environmentVersion` (the chosen serverless environment version), or on client 1, as before,
+ * without one. Golden-tested.
+ */
 export function pythonSubmission(
     pythonFile: string,
     args: readonly string[],
     clusterId: string | undefined,
+    environmentVersion?: string,
 ): SubmitRunRequest {
     const task: RunTaskSettings = {
         taskKey: TASK_KEY,
@@ -102,7 +109,17 @@ export function pythonSubmission(
     return {
         tasks: [task],
         ...(clusterId === undefined
-            ? { environments: [{ environmentKey: ENVIRONMENT_KEY, spec: { client: "1" } }] }
+            ? {
+                  environments: [
+                      {
+                          environmentKey: ENVIRONMENT_KEY,
+                          spec:
+                              environmentVersion !== undefined
+                                  ? { environmentVersion }
+                                  : { client: "1" },
+                      },
+                  ],
+              }
             : {}),
     };
 }
@@ -111,7 +128,12 @@ export function pythonSubmission(
 type WorkflowCompute =
     | { readonly kind: "cluster"; readonly clusterId: string }
     /** `defaulted`: nothing was chosen, so serverless is the default; a failed run then says how to pick a cluster. */
-    | { readonly kind: "serverless"; readonly defaulted?: boolean };
+    | {
+          readonly kind: "serverless";
+          readonly defaulted?: boolean;
+          /** The chosen serverless environment version, if any. */
+          readonly version?: string;
+      };
 
 const SERVERLESS_DEFAULT_HINT =
     "Serverless compute is the default when no compute is chosen. If this workspace doesn't offer serverless compute, choose a cluster in the Compute view.";
@@ -171,7 +193,11 @@ export class WorkflowRunner {
             destination = target.destination;
             const effective = ctx.compute();
             if (effective?.kind === "serverless") {
-                compute = { kind: "serverless", defaulted: effective.source === "default" };
+                compute = {
+                    kind: "serverless",
+                    defaulted: effective.source === "default",
+                    ...(effective.version !== undefined ? { version: effective.version } : {}),
+                };
             } else if (effective?.kind === "cluster") {
                 const cluster = await ctx.getCluster(effective.clusterId, signal);
                 if (!["RUNNING", "RESIZING"].includes(cluster.state)) {
@@ -279,6 +305,9 @@ export class WorkflowRunner {
                     await this.upload(connection, wrapper, signal),
                     request.args ?? [],
                     clusterId,
+                    compute.kind === "serverless"
+                        ? (compute.version ?? DEFAULT_ENVIRONMENT_VERSION)
+                        : undefined,
                 );
             }
 

@@ -226,7 +226,7 @@ describe("WorkflowRunner", () => {
         expect(s.records).toEqual([{ success: true, taskType: "python", computeType: "cluster" }]);
     });
 
-    it("runs a Python file serverless, with an environment and no auto-optimization retries (golden payload)", async () => {
+    it("runs a Python file serverless, on environment version 5 when none is chosen, without auto-optimization retries (golden payload)", async () => {
         const s = setup({ compute: { kind: "serverless", source: "profile" } });
         const program = s.t.write("hello.py", "print('hello world')\n");
         await s.runner.run({ program }, new AbortController().signal);
@@ -246,7 +246,10 @@ describe("WorkflowRunner", () => {
                     },
                 ],
                 environments: [
-                    { environment_key: "js_sdk_job_run_environment", spec: { client: "1" } },
+                    {
+                        environment_key: "js_sdk_job_run_environment",
+                        spec: { environment_version: "5" },
+                    },
                 ],
             },
         ]);
@@ -257,6 +260,16 @@ describe("WorkflowRunner", () => {
         expect(details).toMatchObject({ serverless: true, clusterUrl: "#" });
         expect(s.records).toEqual([
             { success: true, taskType: "python", computeType: "serverless" },
+        ]);
+    });
+
+    it("runs a Python file serverless on the environment version the user chose (golden payload)", async () => {
+        const s = setup({ compute: { kind: "serverless", version: "3", source: "override" } });
+        const program = s.t.write("hello.py", "print('hello world')\n");
+        await s.runner.run({ program }, new AbortController().signal);
+
+        expect(s.api.submitted[0]!.environments).toEqual([
+            { environment_key: "js_sdk_job_run_environment", spec: { environment_version: "3" } },
         ]);
     });
 
@@ -303,8 +316,8 @@ describe("WorkflowRunner", () => {
         ]);
     });
 
-    it("runs a Jupyter notebook serverless, without a cluster or auto-optimization retries", async () => {
-        const s = setup({ compute: { kind: "serverless", source: "override" } });
+    it("runs a Jupyter notebook serverless, without a cluster, an environment or auto-optimization retries", async () => {
+        const s = setup({ compute: { kind: "serverless", version: "3", source: "override" } });
         const program = s.t.write(
             "notebook.ipynb",
             JSON.stringify({
@@ -329,6 +342,7 @@ describe("WorkflowRunner", () => {
             libraries: [],
             disable_auto_optimization: true,
         });
+        expect(s.api.submitted[0]).not.toHaveProperty("environments");
     });
 
     it("runs a Scala notebook as it is", async () => {
@@ -626,5 +640,33 @@ describe("submissions", () => {
     it("notebook and Python file, on a cluster and serverless", () => {
         expect(notebookSubmission("/nb", {}, undefined).tasks![0]!.spec).toBeUndefined();
         expect(pythonSubmission("/f.py", [], "c").environments).toBeUndefined();
+        // A version chosen with serverless doesn't follow the run onto a cluster.
+        expect(pythonSubmission("/f.py", [], "c", "3")).toEqual(pythonSubmission("/f.py", [], "c"));
+    });
+
+    it("a serverless Python file runs on the given environment version, without the deprecated client", () => {
+        expect(pythonSubmission("/f.py", [], undefined, "3").environments).toEqual([
+            { environmentKey: "js_sdk_job_run_environment", spec: { environmentVersion: "3" } },
+        ]);
+    });
+
+    it("a serverless Python file without an environment version keeps client 1, as before (golden)", () => {
+        expect(pythonSubmission("/f.py", ["a"], undefined)).toEqual({
+            tasks: [
+                {
+                    taskKey: "js_sdk_job_run",
+                    task: {
+                        $case: "sparkPythonTask",
+                        sparkPythonTask: { pythonFile: "/f.py", parameters: ["a"] },
+                    },
+                    environmentRef: {
+                        $case: "environmentKey",
+                        environmentKey: "js_sdk_job_run_environment",
+                    },
+                    disableAutoOptimization: true,
+                },
+            ],
+            environments: [{ environmentKey: "js_sdk_job_run_environment", spec: { client: "1" } }],
+        });
     });
 });
