@@ -14,7 +14,7 @@ import {
     type OutputChannel,
 } from "vscode";
 import { environmentsSetupLocal } from "../../kernel/cli/commands/environments";
-import { dbrVersion } from "../../kernel/compute/clusters";
+import { dbrVersion, type ClusterDetails } from "../../kernel/compute/clusters";
 import {
     ATTACH_CLUSTER_QUICK_PICK,
     SELECT_SERVERLESS_VERSION,
@@ -167,7 +167,7 @@ function targetMode(ctx: FeatureContext, session: ProjectSession): string | unde
     return session.project.config.targets.find((t) => t.name === session.target)?.mode;
 }
 
-/** What the checklist checks: serverless, the attached cluster once it is read, or nothing. */
+/** What the checklist checks: serverless, the attached cluster once it is read or its read failed, or nothing. */
 function checklistCompute(ctx: FeatureContext): ChecklistCompute {
     const { compute, settings } = ctx.kernel;
     const effective = compute.effective.value;
@@ -178,14 +178,54 @@ function checklistCompute(ctx: FeatureContext): ChecklistCompute {
         return { kind: "none" };
     }
     const attached = compute.attachedCluster.value;
-    if (attached?.clusterId === effective.clusterId && attached.details !== undefined) {
-        return {
-            kind: "cluster",
-            dbrVersion: dbrVersion(attached.details.sparkVersion),
-            accessMode: attached.details.accessMode,
-        };
+    if (attached?.clusterId === effective.clusterId) {
+        if (attached.details !== undefined) {
+            return clusterCompute(attached.details);
+        }
+        if (attached.error !== undefined) {
+            const message = errorMessage(attached.error);
+            return { kind: "unreadable", clusterId: attached.clusterId, message };
+        }
     }
     return { kind: "pending" };
+}
+
+function clusterCompute(details: ClusterDetails): ChecklistCompute {
+    return {
+        kind: "cluster",
+        dbrVersion: dbrVersion(details.sparkVersion),
+        accessMode: details.accessMode,
+    };
+}
+
+/**
+ * `checklistCompute`, reading the attached cluster now when nothing has read
+ * it yet: nothing may be polling it, or the first read is still in flight. A
+ * failed read is the checklist's to show. Signed out, nothing can be read,
+ * and the Unity Catalog row says why.
+ */
+async function readChecklistCompute(
+    ctx: FeatureContext,
+    signal: AbortSignal,
+): Promise<ChecklistCompute> {
+    const compute = checklistCompute(ctx);
+    const effective = ctx.kernel.compute.effective.value;
+    if (
+        compute.kind !== "pending" ||
+        effective?.kind !== "cluster" ||
+        ctx.kernel.connection.connection === undefined
+    ) {
+        return compute;
+    }
+    try {
+        return clusterCompute(await ctx.kernel.compute.getCluster(effective.clusterId, signal));
+    } catch (e) {
+        if (signal.aborted || isCancellation(e)) {
+            throw e;
+        }
+        ctx.log.warn(`Can't read cluster ${effective.clusterId}`, e);
+        return { kind: "unreadable", clusterId: effective.clusterId, message: errorMessage(e) };
+    }
 }
 
 /**
@@ -529,7 +569,7 @@ export const python: Feature = {
                 files: kernel.files,
                 setupMode: () => setupMode(ctx),
                 onDidChangeSetupMode: setupModeChanged.event,
-                compute: () => checklistCompute(ctx),
+                compute: (signal) => readChecklistCompute(ctx, signal),
                 onDidChangeCompute: computeChanged.event,
                 catalogs: () => catalogProbe(),
                 dbConnect: dbConnectProbe,

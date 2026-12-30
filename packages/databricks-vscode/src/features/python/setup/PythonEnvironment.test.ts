@@ -68,7 +68,7 @@ function setup(files: Record<string, string> = {}) {
         setupMode: () => state.mode,
         uvSetupFailed: () => state.uvFailed,
         onDidChangeSetupMode: setupModeChanged.event,
-        compute: () => state.compute,
+        compute: async () => state.compute,
         onDidChangeCompute: computeChanged.event,
         catalogs: async () => state.catalogs,
         dbConnect: async (executable) => {
@@ -510,7 +510,7 @@ describe("PythonEnvironment", () => {
             files: new FakeFileEvents(),
             setupMode: () => "auto",
             onDidChangeSetupMode: () => ({ dispose: () => {} }),
-            compute: () => ({ kind: "none" }),
+            compute: async () => ({ kind: "none" }),
             onDidChangeCompute: () => ({ dispose: () => {} }),
             catalogs: async () => ({ kind: "found" }),
             dbConnect: async () => ({ kind: "missing" }),

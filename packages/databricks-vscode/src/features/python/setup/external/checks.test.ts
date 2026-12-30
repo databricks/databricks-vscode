@@ -69,6 +69,36 @@ describe("checkCluster", () => {
     it("fails without a row while the attached cluster isn't read", () => {
         expect(checkCluster({ kind: "pending" })).toEqual({ id: "checkCluster", available: false });
     });
+
+    it("names the cluster and the read's error when it can't be read, and offers another", () => {
+        expect(
+            checkCluster({
+                kind: "unreadable",
+                clusterId: "c-gone",
+                message: "Cluster c-gone does not exist",
+            }),
+        ).toEqual({
+            id: "checkCluster",
+            available: false,
+            title: "Failed to read the attached cluster",
+            message: "Can't read cluster c-gone: Cluster c-gone does not exist",
+            action: "attachCluster",
+            actionMessage:
+                "Can't read cluster c-gone: Cluster c-gone does not exist. Please attach a new cluster.",
+        });
+    });
+
+    it("doesn't double a read error's own full stop in the picker's text", () => {
+        expect(
+            checkCluster({
+                kind: "unreadable",
+                clusterId: "c-1",
+                message: "Not connected to a Databricks workspace.",
+            }).actionMessage,
+        ).toBe(
+            "Can't read cluster c-1: Not connected to a Databricks workspace. Please attach a new cluster.",
+        );
+    });
 });
 
 describe("checkWorkspaceHasUc", () => {
