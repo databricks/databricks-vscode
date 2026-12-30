@@ -5,6 +5,7 @@ import type { CustomTreeSection } from "wdio-vscode-service";
 import {
     getBasicBundleConfig,
     getSimpleJobsResource,
+    getUniquePipelineSchemaName,
     getUniqueResourceName,
     writeRootBundleConfig,
 } from "./utils/bundle-fixtures.ts";
@@ -29,8 +30,9 @@ import { WorkspaceClient, type PipelineUpdate } from "./utils/workspace-client.t
  * a job named `…_slow…` running), so the run can be cancelled while it runs.
  * The API says what each update was.
  */
-/** The pipeline's materialized view, which a partial update can refresh. */
-const TABLE = "vscode_integration_test.test_table";
+/** The pipeline's schema, and its materialized view, which a partial update can refresh. */
+const SCHEMA = getUniquePipelineSchemaName();
+const TABLE = `${SCHEMA}.test_table`;
 
 describe("Pipeline run variants and cancelling a run", async function () {
     let explorer: CustomTreeSection;
@@ -67,7 +69,7 @@ describe("Pipeline run variants and cancelling a run", async function () {
                             pipelines: {
                                 vscode_integration_test: {
                                     name: pipelineName,
-                                    target: "vscode_integration_test",
+                                    target: SCHEMA,
                                     clusters: [
                                         {
                                             label: "default",

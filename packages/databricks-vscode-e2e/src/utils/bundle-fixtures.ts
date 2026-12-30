@@ -23,6 +23,16 @@ export function getUniqueResourceName(name?: string) {
 }
 
 /**
+ * A Hive metastore schema for one run's pipeline. The test workspace has no
+ * Unity Catalog, so every matrix job shares its metastore: two pipelines that
+ * publish `test_table` to the same schema at once fail with
+ * `AlreadyExistsException`.
+ */
+export function getUniquePipelineSchemaName() {
+    return getUniqueResourceName("schema");
+}
+
+/**
  * The `host` of a profile in DATABRICKS_CONFIG_FILE. The old harness set
  * DATABRICKS_HOST itself; this one reads the profile the specs sign in with.
  */
@@ -153,7 +163,7 @@ export async function createProjectWithJob(
 
 /**
  * Writes a root bundle with one pipeline whose notebook defines a view and a
- * materialized view:
+ * materialized view, `<schema>.test_table`:
  *
  *     <vscodeWorkspaceRoot>
  *      ├── databricks.yml
@@ -163,6 +173,7 @@ export async function createProjectWithJob(
 export async function createProjectWithPipeline(vscodeWorkspaceRoot: string) {
     const projectName = getUniqueResourceName("deploy_and_validate_pipeline");
     const pipelineName = getUniqueResourceName("dlt_pipeline");
+    const schema = getUniquePipelineSchemaName();
     const schemaDef = getBasicBundleConfig({
         bundle: { name: projectName, deployment: {} },
         targets: {
@@ -171,7 +182,7 @@ export async function createProjectWithPipeline(vscodeWorkspaceRoot: string) {
                     pipelines: {
                         vscode_integration_test: {
                             name: pipelineName,
-                            target: "vscode_integration_test",
+                            target: schema,
                             clusters: [
                                 {
                                     label: "default",
@@ -192,7 +203,7 @@ export async function createProjectWithPipeline(vscodeWorkspaceRoot: string) {
         path.join(import.meta.dirname, "../resources/dlt_pipeline.ipynb"),
         path.join(vscodeWorkspaceRoot, "src", "notebook.ipynb"),
     );
-    return pipelineName;
+    return { pipelineName, schema };
 }
 
 /**

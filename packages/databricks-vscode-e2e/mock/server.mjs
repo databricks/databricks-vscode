@@ -262,7 +262,10 @@ const updateJson = (u) => ({
     ...(u.refresh_selection ? { refresh_selection: u.refresh_selection } : {}),
 });
 // The events of a completed update of the e2e pipeline, as the API sends them.
+// The materialized view lives in the pipeline's `target` schema, which the specs make unique.
 const updateEvents = (u) => {
+    const schema = pipelines.get(u.pipeline_id)?.spec.target ?? "vscode_integration_test";
+    const table = `${schema}.test_table`;
     const at = (s) => new Date(u.startedAt + s * 100).toISOString();
     const origin = (extra = {}) => ({
         pipeline_id: u.pipeline_id,
@@ -301,9 +304,8 @@ const updateEvents = (u) => {
                 timestamp: at(3),
                 level: "INFO",
                 event_type: "dataset_definition",
-                message:
-                    "Dataset `vscode_integration_test`.`test_table` defined as MATERIALIZED_VIEW.",
-                origin: origin({ dataset_name: "vscode_integration_test.test_table" }),
+                message: `Dataset \`${schema}\`.\`test_table\` defined as MATERIALIZED_VIEW.`,
+                origin: origin({ dataset_name: table }),
                 details: {
                     dataset_definition: { dataset_type: "MATERIALIZED_VIEW", num_flows: 1 },
                 },
@@ -317,11 +319,8 @@ const updateEvents = (u) => {
                 timestamp: at(4),
                 level: "INFO",
                 event_type: "flow_progress",
-                message: "Flow 'vscode_integration_test.test_table' has COMPLETED.",
-                origin: origin({
-                    dataset_name: "vscode_integration_test.test_table",
-                    flow_name: "vscode_integration_test.test_table",
-                }),
+                message: `Flow '${table}' has COMPLETED.`,
+                origin: origin({ dataset_name: table, flow_name: table }),
                 details: {
                     flow_progress: { status: "COMPLETED" },
                     dataset_definition: { schema: [{ name: "1", data_type: "INTEGER" }] },
