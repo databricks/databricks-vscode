@@ -280,3 +280,60 @@ export async function environmentsSetupLocal(
         throw e;
     }
 }
+
+/*
+ * `databricks environments list-workspace-base-environments --output json`:
+ * the workspace's base environments, a JSON array (CLI 1.28.0+). The TS SDK
+ * has no base-environment API. The schema names only what the extension
+ * reads and keeps everything else (`looseObject`).
+ */
+const workspaceBaseEnvironment = z.looseObject({
+    name: z.string(),
+    display_name: optional(z.string()),
+    /** "CPU" or "GPU"; absent or empty means CPU. */
+    base_environment_type: optional(z.string()),
+    is_default: optional(z.boolean()),
+});
+
+export interface WorkspaceBaseEnvironment {
+    /** The resource name, `workspace-base-environments/<id>`. */
+    readonly name: string;
+    readonly displayName?: string;
+    /** "GPU" for serverless GPU compute; anything else the CLI prints ("CPU", empty, absent) is kept as given. */
+    readonly type?: string;
+    /** The workspace's default base environment. */
+    readonly isDefault: boolean;
+}
+
+/**
+ * Runs the listing. No `--profile`: the connection reaches the CLI through
+ * `ctx.env`. Throws `CliError` on a non-zero exit, `CancelledError` when
+ * aborted, and an Error for output that isn't the list.
+ */
+export async function listWorkspaceBaseEnvironments(
+    cli: Cli,
+    ctx: CliCallContext,
+): Promise<WorkspaceBaseEnvironment[]> {
+    const { stdout } = await cli.exec(
+        ["environments", "list-workspace-base-environments", "--output", "json"],
+        ctx,
+    );
+    let raw: unknown;
+    try {
+        raw = JSON.parse(stdout);
+    } catch {
+        raw = undefined;
+    }
+    const parsed = z.array(workspaceBaseEnvironment).safeParse(raw);
+    if (!parsed.success) {
+        throw new Error(
+            "Can't parse the output of databricks environments list-workspace-base-environments",
+        );
+    }
+    return parsed.data.map((e) => ({
+        name: e.name,
+        ...(e.display_name !== undefined ? { displayName: e.display_name } : {}),
+        ...(e.base_environment_type !== undefined ? { type: e.base_environment_type } : {}),
+        isDefault: e.is_default === true,
+    }));
+}

@@ -13,9 +13,12 @@ import {
 } from "../../../features/python/setup/uv/fixtures/setupLocalResults";
 import { isPythonSetupSuccess } from "../../../features/python/setup/uv/result";
 import { CancelledError } from "../../../platform/errors";
+import { BASE_ENVIRONMENTS } from "../../../test-support/baseEnvironments";
 import { fakeCli } from "../../../test-support/fakeCli";
+import { CliError } from "../Cli";
 import {
     environmentsSetupLocal,
+    listWorkspaceBaseEnvironments,
     parseSetupLocalResult,
     SetupLocalParseError,
     setupLocalArgs,
@@ -505,5 +508,93 @@ describe("environmentsSetupLocal", () => {
         );
         expect((error as Error).message).to.contain("ENOENT");
         expect(error).not.to.be.instanceOf(SetupLocalParseError);
+    });
+});
+
+describe("listWorkspaceBaseEnvironments", () => {
+    const LIST = ["environments", "list-workspace-base-environments"];
+
+    it("runs the listing as JSON in the given cwd and env, without --profile", async () => {
+        const { cli, runner } = fakeCli(undefined, "/custom/databricks");
+        runner.on(LIST, { stdout: JSON.stringify(BASE_ENVIRONMENTS) });
+        const env = { DATABRICKS_CONFIG_PROFILE: "my-profile" };
+        await listWorkspaceBaseEnvironments(cli, { cwd: "/tmp", env });
+        const [call] = runner.calls;
+        expect(call!.command).to.equal("/custom/databricks");
+        expect(call!.args).to.deep.equal([...LIST, "--output", "json"]);
+        expect(call!.options.cwd).to.equal("/tmp");
+        expect(call!.options.env).to.deep.equal(env);
+    });
+
+    it("reads the name, display name, type and default, in the CLI's order", async () => {
+        const { cli, runner } = fakeCli();
+        runner.on(LIST, { stdout: JSON.stringify(BASE_ENVIRONMENTS) });
+        const environments = await listWorkspaceBaseEnvironments(cli, { cwd: "/tmp", env: {} });
+        expect(environments).toHaveLength(7);
+        expect(environments[0]).to.deep.equal({
+            name: "workspace-base-environments/databricks_example_gpu",
+            displayName: "Example GPU Latest",
+            type: "GPU",
+            isDefault: true,
+        });
+        expect(environments[6]).to.deep.equal({
+            name: "workspace-base-environments/databricks_example_cpu_2",
+            displayName: "Example CPU 2",
+            type: "CPU",
+            isDefault: false,
+        });
+    });
+
+    it("reads a null or missing display name, type and default as absent", async () => {
+        const { cli, runner } = fakeCli();
+        runner.on(LIST, {
+            stdout: JSON.stringify([
+                { name: "workspace-base-environments/a", display_name: null, unknown: 1 },
+                { name: "workspace-base-environments/b", base_environment_type: null },
+            ]),
+        });
+        expect(await listWorkspaceBaseEnvironments(cli, { cwd: "/tmp", env: {} })).to.deep.equal([
+            { name: "workspace-base-environments/a", isDefault: false },
+            { name: "workspace-base-environments/b", isDefault: false },
+        ]);
+    });
+
+    it.each(["not json", "", JSON.stringify({ environments: [] }), JSON.stringify([{}])])(
+        "throws for output that isn't the list: %j",
+        async (stdout) => {
+            const { cli, runner } = fakeCli();
+            runner.on(LIST, { stdout });
+            await expect(
+                listWorkspaceBaseEnvironments(cli, { cwd: "/tmp", env: {} }),
+            ).rejects.toThrow(
+                "Can't parse the output of databricks environments list-workspace-base-environments",
+            );
+        },
+    );
+
+    it("rejects with CliError on a non-zero exit", async () => {
+        const { cli, runner } = fakeCli();
+        runner.on(LIST, { exitCode: 1, stderr: "Error: feature not enabled" });
+        const error = await listWorkspaceBaseEnvironments(cli, { cwd: "/tmp", env: {} }).catch(
+            (e: unknown) => e,
+        );
+        expect(error).to.be.instanceOf(CliError);
+    });
+
+    it("rejects with CancelledError when aborted", async () => {
+        const { cli, runner } = fakeCli();
+        runner.on(LIST, (_args, options) => ({
+            cancelled: options.signal?.aborted === true,
+            exitCode: null,
+        }));
+        const controller = new AbortController();
+        controller.abort();
+        const error = await listWorkspaceBaseEnvironments(cli, {
+            cwd: "/tmp",
+            env: {},
+            signal: controller.signal,
+        }).catch((e: unknown) => e);
+        expect(error).to.be.instanceOf(CancelledError);
+        expect(runner.calls[0]!.options.signal?.aborted).to.equal(true);
     });
 });
