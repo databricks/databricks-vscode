@@ -15,6 +15,8 @@ import sys
 import tempfile
 import unittest
 
+from session_fakes import CONNECT_MODULE, SESSION_MODULE
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESOURCES = os.path.dirname(HERE)
 BOOTSTRAP = os.path.join(RESOURCES, "dbconnect-bootstrap.py")
@@ -174,6 +176,88 @@ class DbConnectBootstrap(unittest.TestCase):
         self.assertIn("Failed to import Databricks Connect", result.stderr)
         self.assertIn("standalone 'pyspark'", result.stderr)
         self.assertIsNone(self.read_output()["spark"])
+
+
+# Stand-ins with pyspark's session slots. The STUBS above have no
+# `pyspark.sql.connect`, so the tests above also run the bootstrap without them.
+SESSION_STUBS = {
+    "databricks/__init__.py": "",
+    "databricks/sdk/__init__.py": "",
+    "databricks/sdk/runtime.py": "dbutils = 'stub-dbutils'\n",
+    "databricks/connect.py": CONNECT_MODULE,
+    "pyspark/__init__.py": "",
+    "pyspark/sql/__init__.py": (
+        "functions = 'stub-functions'\nfrom pyspark.sql.connect.session import SparkSession\n"
+    ),
+    "pyspark/sql/connect/__init__.py": "",
+    "pyspark/sql/connect/session.py": SESSION_MODULE,
+}
+
+SESSION_SCRIPT = """
+import json, sys
+from databricks.connect import DatabricksSession
+from pyspark.sql.connect.session import SparkSession
+injected = spark
+own = DatabricksSession.builder.withEnvironment("deps").getOrCreate() if sys.argv[2] == "own" else None
+out = {
+    "injected_is_active": SparkSession.getActiveSession() is injected,
+    "own_is_active": own is not None and SparkSession.getActiveSession() is own,
+    "own_is_default": own is not None and SparkSession._default_session is own,
+    "active_env": SparkSession.active().env,
+    # Without parameters, getOrCreate still returns the bootstrap's session.
+    "plain_builder_is_injected": DatabricksSession.builder.getOrCreate() is injected,
+}
+with open(sys.argv[1], "w") as f:
+    json.dump(out, f)
+"""
+
+
+class BootstrapSessionSlots(unittest.TestCase):
+    """The bootstrap's `spark` and a session the user's file builds itself.
+
+    Under plain `python`, a file's own `withEnvironment(env).getOrCreate()` is the first
+    session, so pyspark makes it the default and active one. The bootstrap builds `spark`
+    first; the file's own session must still take those slots, and `spark` keeps them when
+    the file builds none.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="dbconnect bootstrap sessions ")
+        self.stubs = os.path.join(self.tmp, "stubs")
+        for relative, content in SESSION_STUBS.items():
+            write(self.stubs, relative, content)
+        write(self.tmp, os.path.join("project", ".databricks", ".databricks.env"), "DATABRICKS_HOST=https://h\n")
+        self.script = write(self.tmp, os.path.join("project", "udfs.py"), SESSION_SCRIPT)
+        self.output = os.path.join(self.tmp, "out.json")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_script(self, mode):
+        env = dict(os.environ, PYTHONPATH=self.stubs)
+        result = subprocess.run(
+            [sys.executable, BOOTSTRAP, self.script, self.output, mode],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(self.output) as f:
+            return json.load(f)
+
+    def test_the_files_own_session_becomes_the_default_and_active_one(self):
+        out = self.run_script("own")
+        self.assertTrue(out["own_is_active"])
+        self.assertTrue(out["own_is_default"])
+        self.assertEqual(out["active_env"], "deps")
+        self.assertTrue(out["plain_builder_is_injected"])
+
+    def test_spark_stays_the_active_session_when_the_file_builds_none(self):
+        out = self.run_script("none")
+        self.assertTrue(out["injected_is_active"])
+        self.assertIsNone(out["active_env"])
+        self.assertTrue(out["plain_builder_is_injected"])
 
 
 if __name__ == "__main__":
