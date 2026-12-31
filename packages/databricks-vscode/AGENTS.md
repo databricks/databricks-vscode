@@ -122,6 +122,47 @@ obvious from the name:
   window; the picker runs `run` without it.
 - `kernel/bundle/BundleOperations.ts`: deploy, destroy and one-off sync run in
   a queue, one at a time; `bundle run` runs beside it.
+- `kernel/genie/`: Genie Code CLI's `genie app-server` (JSON-RPC, one message
+  per line, over stdio): finding `genie` and checking its version
+  (`install.ts`), the peer that matches requests, replies and notifications
+  (`rpc.ts`), the process, started through `kernel.processes` with Genie's
+  environment, `genieEnv(kernel.childEnv())` (`env.ts`, `server.ts`), the
+  session: threads, turns, modes, approvals
+  (`session.ts`), with Genie's two profiles (`workspaces()`, `useProfile()`,
+  `selectDefaultWorkspace()`: a refusal rejects with `ProfileRefused`, Genie's
+  message: an error reply, or for `useProfile()` an outcome other than
+  `selected`, or for `selectDefaultWorkspace()` a `writeStatus` other than
+  `ok`), and the parsing of the messages the panel reads
+  (`protocol.ts`). No `vscode`. A feature that needs the session creates one
+  and disposes it; approvals are answered through it, never left waiting.
+- `features/genie/`: the Genie Code panel, opt-in (`views.genie` in `databricks.experiments.optInto`): off, its views and commands are hidden by `SHOW_GENIE_VIEW`, nothing is detected or started, and turning it off ends the session (`GenieChat.endSession`). `chat.ts` is the controller, which
+  has no `vscode` import: the editor's parts come in through
+  `GenieEnvironment` (`index.ts` builds it). Its setup offers a card for the
+  profiles Genie lacks, and a banner when Genie's differ from the window's or it
+  has none (`setupFor`, `mismatch`; a sign-in change reads Genie again,
+  `profilesChanged`); the window's profiles are the Unity Gateway sign-in's
+  for models, else the workspace's, and the workspace's for the default. A
+  refused profile is `signInRefused`, named for its sign-in (Unity Gateway's
+  actions run its internal commands, `kernel/unity-gateway/commands.ts`), and
+  a profile Genie confirms but doesn't read back is refused too, with the state
+  `accepted` ("didn't save"), so the card isn't offered again on the spot:
+  Retry reads Genie again and offers the card if Genie still lacks a profile.
+  A profile the banner's change had Genie refuse is shown with Genie's message,
+  not as a note, and its sign-in's actions in place of the banner's button, for
+  as long as the window expects that profile and hasn't signed in again
+  (`refusal`: a sign-in change or Retry clears it). A `genie` newer than
+  `TESTED_GENIE_VERSION` (`kernel/genie/install.ts`, a newer minor for 0.x, a
+  newer major after 1.0) shows a note under the header (`newerGenie`); setup
+  goes on as usual.
+  `conversation.ts` turns Genie's
+  events into the items the page shows, `hunks.ts` applies Genie's diffs
+  forwards or backwards, `review.ts` is the diff editor and the undo as one
+  `WorkspaceEdit` per file. The page is `resources/webview-ui/genie.*`, plain
+  DOM code, with the messages in `pageProtocol.ts`. Where the editor's
+  secondary side bar can't hold the panel (`secondarySideBar`, from
+  `platform/editor.ts`, as in Cursor), `index.ts` adds a Genie Code row to
+  Models & AI tools (`GenieSection.ts`) that reveals the view, which such an
+  editor shows in the Explorer.
 
 ## Compatibility with the old extension
 

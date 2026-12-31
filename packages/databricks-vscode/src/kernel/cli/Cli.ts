@@ -129,7 +129,9 @@ export class Cli {
     /**
      * Starts a long-running command, such as `bundle sync --watch`. Its exit
      * is the caller's to interpret: `exited` resolves with the code, or
-     * `cancelled` once it was killed.
+     * `cancelled` once it was killed. Its stdout is the last 64 KiB, and its
+     * stderr empty, as for `start` (`RunResult`): the lines went to the
+     * callbacks. The callers read the exit only.
      */
     start(args: readonly string[], ctx: CliStartContext): ProcessHandle {
         this.log.debug(`Starting databricks ${args.join(" ")}`);
@@ -150,6 +152,7 @@ export class Cli {
             exited: handle.exited.catch((e: unknown) => {
                 throw spawnError(e, command, this.overridden());
             }),
+            write: (text) => handle.write(text),
             kill: () => handle.kill(),
         };
     }

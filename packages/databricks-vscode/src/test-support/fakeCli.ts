@@ -60,6 +60,8 @@ export class FakeProcessRunner implements ProcessRunner {
 export class FakeProcess implements ProcessHandle {
     readonly pid = 4242;
     killed = false;
+    /** The CLI closes its stdin at the start, so nothing is written to it. */
+    write(_text: string): void {}
     readonly exited: Promise<RunResult>;
     private settle!: (result: RunResult) => void;
     private reject!: (error: Error) => void;

@@ -41,6 +41,14 @@ await test("integrationSpecs", async (t) => {
         }
     });
 
+    await t.test("leaves out the Genie specs, which run only in the mock's windows", () => {
+        const names = integrationSpecs(specDir, fromDir, {}).map((s) => s.baseName);
+        assert.ok(MOCK_ONLY.has("genie"));
+        assert.ok(MOCK_ONLY.has("genie_not_installed"));
+        assert.ok(!names.includes("genie"));
+        assert.ok(!names.includes("genie_not_installed"));
+    });
+
     await t.test("marks the Unity Catalog specs", () => {
         const specs = integrationSpecs(specDir, fromDir, {});
         assert.equal(specs.find((s) => s.baseName === "unity_catalog.ucws")?.ucws, true);

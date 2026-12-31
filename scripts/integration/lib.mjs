@@ -10,6 +10,9 @@ import path from "node:path";
 export const MOCK_ONLY = new Map([
     ["proxy_tls.trust", "runs only in the mock's proxy windows (wdio.mock.conf.ts)"],
     ["auth.no-folder", "checks the mock workspace's host, workspace ID and user"],
+    ["genie", "runs its fake genie in the mock's windows"],
+    ["genie_not_installed", "runs its fake genie in the mock's windows"],
+    ["genie_refused", "runs its fake genie in the mock's windows"],
 ]);
 
 /**

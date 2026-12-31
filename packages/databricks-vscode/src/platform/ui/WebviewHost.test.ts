@@ -3,7 +3,14 @@ import { z } from "zod";
 import { fakeLog } from "../../test-support/fakes";
 import { Uri } from "vscode";
 import { host as vscode } from "../../test-support/vscode";
-import { contentSecurityPolicy, scriptJson, WebviewHost } from "./WebviewHost";
+import { EventEmitter } from "vscode";
+import {
+    contentSecurityPolicy,
+    renderPage,
+    scriptJson,
+    WebviewHost,
+    WebviewViewHost,
+} from "./WebviewHost";
 
 const Message = z.object({ command: z.literal("copy"), text: z.string() });
 
@@ -84,7 +91,7 @@ describe("WebviewHost", () => {
 describe("contentSecurityPolicy", () => {
     it("allows nothing by default, and scripts only with the nonce", () => {
         expect(contentSecurityPolicy("src", "n")).toBe(
-            "default-src 'none'; img-src src data:; style-src src 'unsafe-inline'; font-src src; script-src 'nonce-n'",
+            "default-src 'none'; img-src src data:; style-src src 'unsafe-inline'; font-src src; base-uri 'none'; form-action 'none'; script-src 'nonce-n'",
         );
     });
 
@@ -95,7 +102,7 @@ describe("contentSecurityPolicy", () => {
                 "connect-src": ["https:"],
             }),
         ).toBe(
-            "default-src 'none'; img-src src data:; style-src src 'unsafe-inline'; font-src src; script-src 'nonce-n' 'strict-dynamic'; connect-src https:",
+            "default-src 'none'; img-src src data:; style-src src 'unsafe-inline'; font-src src; base-uri 'none'; form-action 'none'; script-src 'nonce-n' 'strict-dynamic'; connect-src https:",
         );
     });
 });
@@ -104,5 +111,107 @@ describe("scriptJson", () => {
     it("can't close the script element", () => {
         expect(scriptJson({ a: "</script><!--" })).toBe('{"a":"\\u003c/script>\\u003c!--"}');
         expect(JSON.parse(scriptJson({ a: "</script>\u2028" }))).toEqual({ a: "</script>\u2028" });
+    });
+});
+
+/** A view as VS Code resolves it: a webview that takes messages, and a view that can be disposed. */
+function fakeView() {
+    const received = new EventEmitter<unknown>();
+    const disposed = new EventEmitter<void>();
+    const posted: unknown[] = [];
+    const view = {
+        visible: true,
+        show: () => undefined,
+        onDidDispose: disposed.event,
+        webview: {
+            cspSource: "vscode-webview://view",
+            html: "",
+            options: {} as Record<string, unknown>,
+            asWebviewUri: (uri: Uri) => Uri.parse(`vscode-webview://view${uri.fsPath}`),
+            postMessage: async (message: unknown) => {
+                posted.push(message);
+                return true;
+            },
+            onDidReceiveMessage: received.event,
+        },
+    };
+    return {
+        view: view as unknown as import("vscode").WebviewView,
+        posted,
+        receive: (message: unknown) => received.fire(message),
+        close: () => disposed.fire(),
+    };
+}
+
+describe("WebviewViewHost", () => {
+    beforeEach(() => vscode.reset());
+
+    it("renders the page into each resolution of the view, and validates its messages", () => {
+        const host = new WebviewViewHost<z.infer<typeof Message>, { fn: string }>({
+            viewType: "test.side",
+            localResourceRoots: [Uri.file("/ext/resources")],
+            messages: Message,
+            log: fakeLog(),
+        });
+        const received: unknown[] = [];
+        host.onMessage((m) => received.push(m));
+        host.render({ template: "<!--CSP--><!--SCRIPTS-->", scripts: ["run()"] });
+        const first = fakeView();
+        host.resolveWebviewView(first.view);
+        expect(first.view.webview.options).toMatchObject({ enableScripts: true });
+        expect(first.view.webview.html).toContain("<script nonce=");
+        first.receive({ command: "copy", text: "a" });
+        first.receive({ command: "copy", text: 2 });
+        expect(received).toEqual([{ command: "copy", text: "a" }]);
+        expect(host.visible).toBe(true);
+    });
+
+    it("posts to the shown view only, and reports when the view goes away", () => {
+        const host = new WebviewViewHost<z.infer<typeof Message>, { fn: string }>({
+            viewType: "test.side",
+            localResourceRoots: [],
+            messages: Message,
+            log: fakeLog(),
+        });
+        let gone = 0;
+        host.onDidDispose(() => gone++);
+        host.post({ fn: "lost" });
+        const shown = fakeView();
+        host.resolveWebviewView(shown.view);
+        host.post({ fn: "a" });
+        shown.close();
+        host.post({ fn: "b" });
+        expect(shown.posted).toEqual([{ fn: "a" }]);
+        expect([gone, host.visible]).toEqual([1, false]);
+    });
+
+    it("keeps a page rendered before the view was shown", () => {
+        const host = new WebviewViewHost<z.infer<typeof Message>, { fn: string }>({
+            viewType: "test.side",
+            localResourceRoots: [],
+            messages: Message,
+            log: fakeLog(),
+        });
+        host.render({ template: "<!--CSP-->" });
+        const shown = fakeView();
+        host.resolveWebviewView(shown.view);
+        expect(shown.view.webview.html).toContain("Content-Security-Policy");
+    });
+});
+
+describe("renderPage", () => {
+    it("links the stylesheets, escaping their URIs, before the inline styles", () => {
+        const html = renderPage(
+            {
+                template: "<!--CSP--><!--STYLES-->",
+                links: ['vscode-webview://x/a.css?"q"'],
+                styles: ["b{}"],
+            },
+            "vscode-webview://x",
+        );
+        expect(html).toContain(
+            '<link rel="stylesheet" href="vscode-webview://x/a.css?&#34;q&#34;" />',
+        );
+        expect(html.indexOf("<link")).toBeLessThan(html.indexOf("<style>"));
     });
 });

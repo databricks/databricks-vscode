@@ -61,6 +61,8 @@ export interface KernelPlatform {
     readonly host?: Host;
     /** Running in Cursor, which stubs VS Code's Language Model API. */
     readonly isCursor?: boolean;
+    /** Whether the editor's secondary side bar shows extension views (`secondarySideBarHoldsViews`). Defaults to yes, as in VS Code. */
+    readonly secondarySideBar?: boolean;
     readonly watch?: FileWatcher;
     /** The workspace folders' paths. Defaults to none. */
     readonly folders?: State<readonly string[]>;
@@ -94,7 +96,10 @@ export function createKernel(platform: KernelPlatform): Kernel & Disposable & { 
         );
     }
     const host = platform.host ?? { kind: "local" };
-    const capabilities = capabilitiesOf(host, { isCursor: platform.isCursor ?? false });
+    const capabilities = capabilitiesOf(host, {
+        isCursor: platform.isCursor ?? false,
+        secondarySideBar: platform.secondarySideBar ?? true,
+    });
     const cliPath = () => resolveCliPath(settings, (p) => extension.asAbsolutePath(p));
     const cli = new Cli(platform.runner, cliPath, platform.log.child("cli"), () =>
         Boolean(settings.get(OVERRIDE_CLI_PATH)),

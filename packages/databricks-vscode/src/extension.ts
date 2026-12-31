@@ -25,6 +25,7 @@ import { ActionRegistry } from "./platform/actions";
 import { checkArchitecture, packageMetadata } from "./platform/architecture";
 import { CommandRegistry } from "./platform/commands";
 import { ContextKeys } from "./platform/contextKeys";
+import { secondarySideBarHoldsViews } from "./platform/editor";
 import { UserFacingError } from "./platform/errors";
 import { disposeAll } from "./platform/event";
 import { ChannelSink, JsonFileSink, Log, LOG_CHANNEL_NAME, LOG_FILE_NAME } from "./platform/log";
@@ -87,6 +88,7 @@ export function activate(context: vscode.ExtensionContext): PublicApi | undefine
         env: process.env,
         host,
         isCursor: vscode.env.uriScheme === "cursor",
+        secondarySideBar: secondarySideBarHoldsViews(vscode.env.uriScheme),
         folders,
         files: vscodeFileEvents,
         search: vscodeFileSearch,

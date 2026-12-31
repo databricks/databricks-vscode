@@ -5,12 +5,12 @@ import {
     START_CLUSTER,
 } from "../../kernel/compute/commands";
 import type { Connection } from "../../kernel/connection";
+import { EXPERIMENTS, optedInto } from "../../kernel/experiments";
 import type { Feature, FeatureContext, ProjectSession } from "../../kernel/feature";
 import type { ClusterDetails } from "../../kernel/compute/clusters";
 import { contextKey } from "../../platform/contextKeys";
 import { CancelledError, UserFacingError } from "../../platform/errors";
 import { disposeAll, Emitter } from "../../platform/event";
-import { setting } from "../../platform/settings";
 import { ClusterSection } from "./ClusterSection";
 import { pickCompute } from "./ComputePicker";
 import { clusterIdOf, COMPUTE_VIEW, ComputeTree, type ClusterFilter } from "./ComputeView";
@@ -28,9 +28,6 @@ const CLUSTER_FILTERS: Readonly<Record<string, ClusterFilter>> = {
     "databricks.cluster.filterByMe": "ME",
     "databricks.cluster.filterByRunning": "RUNNING",
 };
-
-/** The experiments a user opted into. Only `views.cluster` is read; the old unread values are gone. */
-const EXPERIMENTS = setting<string[]>("databricks", "experiments.optInto", []);
 
 /** The Compute view shows: `views.cluster` is in `databricks.experiments.optInto`. */
 export const SHOW_COMPUTE_VIEW = contextKey<boolean>("databricks.feature.views.cluster");
@@ -359,17 +356,14 @@ export const compute: Feature = {
         const showView = () =>
             void kernel.contextKeys.set(
                 SHOW_COMPUTE_VIEW,
-                kernel.settings.get(EXPERIMENTS).includes("views.cluster"),
+                optedInto(kernel.settings, "views.cluster"),
             );
         ctx.subscriptions.push(kernel.settings.onDidChange(EXPERIMENTS, showView));
     },
 
     start(ctx) {
         const { kernel } = ctx;
-        void kernel.contextKeys.set(
-            SHOW_COMPUTE_VIEW,
-            kernel.settings.get(EXPERIMENTS).includes("views.cluster"),
-        );
+        void kernel.contextKeys.set(SHOW_COMPUTE_VIEW, optedInto(kernel.settings, "views.cluster"));
         void kernel.contextKeys.set(
             SERVERLESS,
             kernel.compute.effective.value?.kind === "serverless",

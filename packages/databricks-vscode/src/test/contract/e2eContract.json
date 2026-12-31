@@ -32,7 +32,9 @@
         { "id": "databricks.connection.openDatabricksConfigFile" },
         { "id": "databricks.connection.detachCluster" },
         { "id": "databricks.unityGateway.signOut" },
-        { "id": "databricks.unityCatalog.filter" }
+        { "id": "databricks.unityCatalog.filter" },
+        { "id": "databricks.genie.newConversation" },
+        { "id": "databricks.genie.conversations" }
     ],
     "paletteTitles": [
         { "title": "Databricks: Configure compute" },

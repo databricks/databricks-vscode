@@ -33,6 +33,12 @@ const NO_TUNNEL = contextKey<boolean>("databricks.context.host.noTunnel");
 /** No AI tools here (`aiTools: false`). */
 const NO_AI_TOOLS = contextKey<boolean>("databricks.context.host.noAiTools");
 
+/** No Genie Code panel here (`genie: false`): its view and commands are hidden. */
+const NO_GENIE = contextKey<boolean>("databricks.context.host.noGenie");
+
+/** The editor's secondary side bar can't hold extension views (`secondarySideBar: false`): the panel is in the Explorer. */
+const NO_SECONDARY_SIDE_BAR = contextKey<boolean>("databricks.context.host.noSecondarySideBar");
+
 /** The old extension's key: true in a session window. No when-clause reads it; it stays for keybindings that do. */
 export const REMOTE_MODE = contextKey<boolean>("databricks.context.remoteMode");
 
@@ -48,6 +54,8 @@ export function capabilityContextValues(
         [NO_NEW_PROJECTS, !capabilities.newProjects],
         [NO_TUNNEL, !capabilities.tunnel],
         [NO_AI_TOOLS, !capabilities.aiTools],
+        [NO_GENIE, !capabilities.genie],
+        [NO_SECONDARY_SIDE_BAR, !capabilities.secondarySideBar],
     ];
 }
 
@@ -59,5 +67,7 @@ export const HOST_CONTEXT_KEYS = [
     NO_NEW_PROJECTS,
     NO_TUNNEL,
     NO_AI_TOOLS,
+    NO_GENIE,
+    NO_SECONDARY_SIDE_BAR,
     REMOTE_MODE,
 ];
