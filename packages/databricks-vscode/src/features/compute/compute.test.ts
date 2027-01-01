@@ -1,6 +1,8 @@
 import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ThemeIcon } from "vscode";
+import { BUNDLE_BUSY } from "../../kernel/bundle/BundleOperations";
 import {
     ATTACH_CLUSTER_QUICK_PICK,
     SELECT_SERVERLESS_VERSION,
@@ -324,6 +326,25 @@ describe("compute picker (COMP-01)", () => {
         await s.kernel.connection.signOut();
         await s.run(ATTACH_CLUSTER_QUICK_PICK.id);
         expect(vscode.errors.map((e) => e.message)).toEqual(["Sign in to Databricks first."]);
+    });
+
+    it("opens from the gear and the context menu while a bundle operation runs, as from the row and the palette", () => {
+        // A queued deploy keeps the cluster it was queued with (BundleOperations.test.ts), so
+        // changing compute meanwhile is safe, and no way to the picker waits for the queue.
+        const manifest: {
+            contributes: {
+                commands: { command: string; enablement?: string }[];
+                menus: Record<string, { command?: string; when?: string }[]>;
+            };
+        } = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../package.json"), "utf-8"));
+        const id = ATTACH_CLUSTER_QUICK_PICK.id;
+        const entries = Object.entries(manifest.contributes.menus).flatMap(([menu, items]) =>
+            items.filter((i) => i.command === id).map((i) => ({ menu, when: i.when ?? "" })),
+        );
+        expect(entries.filter((e) => e.menu === "view/item/context")).toHaveLength(2);
+        expect(entries.filter((e) => e.when.includes(BUNDLE_BUSY.name))).toEqual([]);
+        const command = manifest.contributes.commands.find((c) => c.command === id);
+        expect(command?.enablement).not.toContain(BUNDLE_BUSY.name);
     });
 });
 
