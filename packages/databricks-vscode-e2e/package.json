@@ -15,7 +15,7 @@
         "@databricks/sdk-jobs": "0.57.4",
         "@databricks/sdk-options": "0.52.0",
         "@databricks/sdk-scim": "0.51.3",
-        "@types/lodash": "^4.17.25",
+        "@types/lodash": "^4.17.28",
         "@types/mocha": "^10.0.10",
         "@types/node": "^24.13.6",
         "@wdio/cli": "^9.32.0",
